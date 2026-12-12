@@ -40,6 +40,7 @@
 		F13AD540A8491DA90BA952A4 /* PairingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F13AD540A8491DA90BA952A3 /* PairingTests.swift */; };
 		3546C4936855210BEE4FC377 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 75552047CEBDB5E06F906AA7 /* Assets.xcassets */; };
 		EE6286E268A08698D84F4152 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 63B01DEDDC78D05F79C76EA3 /* PrivacyInfo.xcprivacy */; };
+		EF6286E268A08698D84F4152 /* INSTALL.md in Resources */ = {isa = PBXBuildFile; fileRef = 64B01DEDDC78D05F79C76EA3 /* INSTALL.md */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -110,6 +111,7 @@
 		F13AD540A8491DA90BA952A3 /* PairingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingTests.swift; sourceTree = "<group>"; };
 		75552047CEBDB5E06F906AA7 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		63B01DEDDC78D05F79C76EA3 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		64B01DEDDC78D05F79C76EA3 /* INSTALL.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = INSTALL.md; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -244,6 +246,7 @@
 				7FEE3A0B9139D25E37692995 /* Resources */,
 				75552047CEBDB5E06F906AA7 /* Assets.xcassets */,
 				63B01DEDDC78D05F79C76EA3 /* PrivacyInfo.xcprivacy */,
+				64B01DEDDC78D05F79C76EA3 /* INSTALL.md */,
 				4845FABC1EFA51ECE119229D /* Info.plist */,
 				BA204E2FA69FF987B969AE4F /* Build.xcconfig */,
 			);
@@ -428,6 +431,7 @@
 				C23FEDB1C48D3C5792FA396F /* avatar_parent.png in Resources */,
 				3546C4936855210BEE4FC377 /* Assets.xcassets in Resources */,
 				EE6286E268A08698D84F4152 /* PrivacyInfo.xcprivacy in Resources */,
+				EF6286E268A08698D84F4152 /* INSTALL.md in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

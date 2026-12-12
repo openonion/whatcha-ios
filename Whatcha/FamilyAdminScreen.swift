@@ -112,6 +112,37 @@ final class FamilyRequestDelegate: NSObject, URLSessionTaskDelegate {
     }
 }
 
+private struct InstallGuide: View {
+    @State private var copied = false
+    private static let page = URL(string: "https://github.com/openonion/whatcha-ios/blob/main/Whatcha/INSTALL.md")!
+    private static let prompt: String? = {
+        guard let url = Bundle.main.url(forResource: "INSTALL", withExtension: "md"),
+              let text = try? String(contentsOf: url, encoding: .utf8),
+              let start = text.range(of: "```text\n"),
+              let end = text.range(of: "\n```", range: start.upperBound..<text.endIndex)
+        else { return nil }
+        return String(text[start.upperBound..<end.lowerBound])
+    }()
+
+    var body: some View {
+        Section("第一次用？在电脑上安装") {
+            Text("把安装提示词粘贴到电脑上的 Codex 或 Claude Code，发送后按提示操作。")
+            if let prompt = Self.prompt {
+                Button {
+                    UIPasteboard.general.string = prompt
+                    copied = true
+                } label: {
+                    Label(copied ? "已复制，去电脑粘贴" : "复制安装提示词", systemImage: "doc.on.doc")
+                }
+                .accessibilityIdentifier("copy-install-prompt")
+            }
+            ShareLink(item: Self.page) {
+                Label("把安装页发到电脑", systemImage: "square.and.arrow.up")
+            }
+        }
+    }
+}
+
 struct FamilyAdminScreen: View {
     let switchRole: () -> Void
     @EnvironmentObject private var notifications: FamilyNotificationDelegate
@@ -124,10 +155,12 @@ struct FamilyAdminScreen: View {
     @State private var resolvedHandoffs: Set<Int64> = []
     @State private var connection = FamilyConnection.load()
     @State private var overview: FamilyOverview?
+    @State private var refreshRevision = 0
     @State private var endpoint = ""
     @State private var token = ""
     @State private var label = ""
     @State private var invitation: String?
+    @State private var copiedInvite = false
     @State private var showingInvite = false
     @State private var revoking: FamilyMember?
     @State private var busy = false
@@ -160,7 +193,10 @@ struct FamilyAdminScreen: View {
                         }.disabled(busy || requestingNotifications)
                     }
                 } else {
-                    Section("管理邀请") {
+                    InstallGuide()
+                    Section("已有管理邀请？在这里粘贴") {
+                        Text("安装后，复制电脑生成的管理邀请。只给自己用，不要发给家人。")
+                            .foregroundStyle(.secondary)
                         FamilyPasteControl(identifier: "family-setup-paste", onPaste: useManagementInvite, onFailure: {
                             error = "没能读取管理邀请，请重新复制后再粘贴。"
                         })
@@ -168,17 +204,13 @@ struct FamilyAdminScreen: View {
                         .disabled(busy)
                         if let error { Text(error).foregroundStyle(.red) }
                     }
-                    Section {
+                    DisclosureGroup("高级选项 · 手动连接") {
                         TextField("HTTPS 地址", text: $endpoint, prompt: Text("家庭服务地址"))
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
                             .accessibilityIdentifier("family-service-address")
                             .keyboardType(.URL)
                         SecureField("管理员口令", text: $token)
                         Button("连接") { connect() }.disabled(busy || endpoint.isEmpty || token.isEmpty)
-                    } header: {
-                        Text("手动连接")
-                    } footer: {
-                        Text("复制完整的管理邀请，或填写家庭服务地址和管理员口令。")
                     }
                 }
                 if busy { ProgressView() }
@@ -253,6 +285,20 @@ struct FamilyAdminScreen: View {
                     Task { await refresh(connection) }
                 }
             }
+            .task(id: scenePhase == .active ? connection?.url : nil) {
+                guard scenePhase == .active, let current = connection else { return }
+                while !Task.isCancelled {
+                    do { try await Task.sleep(for: .seconds(8)) } catch { return }
+                    guard !busy, !showHandoffs, overview != nil else { continue }
+                    // Leave controls usable and preserve drafts during background updates.
+                    let revision = refreshRevision
+                    guard var update: FamilyOverview = try? await current.request("family"),
+                          !Task.isCancelled, !busy, revision == refreshRevision, connection?.url == current.url,
+                          connection?.token == current.token, overview != nil else { continue }
+                    update.handoffs?.removeAll { resolvedHandoffs.contains($0.id) }
+                    overview = update
+                }
+            }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active, let connection { Task { await refresh(connection) } }
             }
@@ -263,9 +309,21 @@ struct FamilyAdminScreen: View {
         Section("邀请家人") {
             if showingInvite || conversations.isEmpty || invitation != nil {
                 TextField("称呼，例如妈妈", text: $label)
+                    .accessibilityIdentifier("family-invite-label")
+                    .disabled(busy)
+                    .onChange(of: label) { _, value in
+                        if !value.isEmpty { invitation = nil }
+                    }
                 Button("生成配对口令") { createInvitation(connection) }
                     .disabled(busy || label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 if let invitation {
+                    Text("每条口令只给一位家人使用。请发送整条邀请，家人打开「在干嘛」选「我是家长」，再点「粘贴」。")
+                    Button(copiedInvite ? "已复制完整邀请" : "复制完整邀请") {
+                        UIPasteboard.general.setItems([["public.utf8-plain-text": invitation]],
+                                                       options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(600)])
+                        copiedInvite = true
+                    }
+                    .accessibilityIdentifier("copy-family-invite")
                     ShareLink(item: invitation) { Label("把口令发给家人", systemImage: "square.and.arrow.up") }
                 }
             } else {
@@ -340,6 +398,10 @@ struct FamilyAdminScreen: View {
 
     private func useManagementInvite(_ text: String) {
         guard let setup = FamilySetup.parse(text) else {
+            if Pairing.parse(text) != nil {
+                error = "这是家人口令。请点「选择身份」，选「我是家长」后粘贴。"
+                return
+            }
             error = "没找到管理邀请。请复制包含家庭服务和管理口令的整条消息。"
             return
         }
@@ -367,6 +429,7 @@ struct FamilyAdminScreen: View {
 
     private func refresh(_ connection: FamilyConnection) async {
         guard !busy else { return }
+        refreshRevision += 1
         busy = true
         defer { busy = false }
         do {
@@ -392,6 +455,7 @@ struct FamilyAdminScreen: View {
             do {
                 let body = try JSONEncoder().encode(["label": label])
                 let result: Invitation = try await connection.request("family/invitations", body: body)
+                copiedInvite = false
                 invitation = result.invitation
                 label = ""
                 error = nil

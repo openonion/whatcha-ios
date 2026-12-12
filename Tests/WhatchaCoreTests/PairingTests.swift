@@ -16,8 +16,18 @@ final class PairingTests: XCTestCase {
     func testFamilyMessagesOriginIsLimitedToHTTPSOrigin() {
         XCTAssertEqual(Pairing.parse("家庭消息：https://family.example\n" + code)?.familyOrigin?.host, "family.example")
         for unsafe in ["http://family.example", "https://user@family.example", "https://family.example/path"] {
-            XCTAssertNil(Pairing.parse("家庭消息：\(unsafe)\n" + code)?.familyOrigin)
+            XCTAssertNil(Pairing.parse("家庭消息：\(unsafe)\n" + code))
         }
+    }
+
+    func testDoNotMixInvitationsOrLoseDirectReplies() {
+        let origin = "家庭消息：https://family.example\n"
+        XCTAssertNil(Pairing.parse(origin + code + "\n" + code))
+        XCTAssertNil(Pairing.parse(origin + origin + code))
+        XCTAssertNil(Pairing.parse("家庭消息：\n" + code))
+        XCTAssertEqual(Pairing.parse("  " + origin + code)?.familyOrigin?.host, "family.example")
+        XCTAssertEqual(pairingPasteHint(nil, status: .unpaired, text: "管理口令：abc"),
+                       "这是孩子的管理邀请，请孩子在「邀请家人」里生成家人口令。")
     }
 
     func testPrivateManagementInviteRequiresTLSAndValidToken() {

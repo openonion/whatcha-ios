@@ -59,7 +59,8 @@ final class LaunchTests: XCTestCase {
 
     func testParentAndChildShareOneConversation() throws {
         let env = ProcessInfo.processInfo.environment
-        guard let invitation = env["WHATCHA_TEST_PARENT_INVITE"],
+        let generate = env["WHATCHA_TEST_GENERATE_INVITE"] == "1"
+        guard generate || env["WHATCHA_TEST_PARENT_INVITE"] != nil,
               let origin = env["WHATCHA_TEST_FAMILY_ORIGIN"],
               let token = env["WHATCHA_TEST_FAMILY_TOKEN"] else {
             throw XCTSkip("Opt-in synthetic relay and HTTPS family fixture.")
@@ -71,6 +72,24 @@ final class LaunchTests: XCTestCase {
         app.launchEnvironment["WHATCHA_TEST_CHAT_STORE"] = testID
         app.launchEnvironment["WHATCHA_TEST_CHILD_CONNECTION"] = "test-\(testID)"
         app.launch()
+        let invitation = generate ? nil : env["WHATCHA_TEST_PARENT_INVITE"]
+        if generate {
+            app.buttons["我是孩子 · 管理家人"].tap()
+            paste("家庭服务：\(origin)\n管理口令：\(token)", into: app.buttons["family-setup-paste"])
+            let add = app.buttons["添加家人"]
+            if add.waitForExistence(timeout: 3) { add.tap() }
+            let label = app.textFields["family-invite-label"]
+            XCTAssertTrue(label.waitForExistence(timeout: 10))
+            label.tap()
+            label.typeText("Sprint Parent")
+            app.buttons["生成配对口令"].tap()
+            let copy = app.buttons["copy-family-invite"]
+            XCTAssertTrue(copy.waitForExistence(timeout: 10))
+            copy.tap()
+            keepScreenshot(app, named: "child-invite")
+            if !app.buttons["选择身份"].isHittable { app.swipeUp() }
+            app.buttons["选择身份"].tap()
+        }
         app.buttons["我是家长"].tap()
         paste(invitation, into: app.buttons["pairing-paste"])
 
@@ -87,7 +106,9 @@ final class LaunchTests: XCTestCase {
         app.buttons["关于"].tap()
         app.buttons["选择身份"].tap()
         app.buttons["我是孩子 · 管理家人"].tap()
-        paste("家庭服务：\(origin)\n管理口令：\(token)", into: app.buttons["family-setup-paste"])
+        if !generate {
+            paste("家庭服务：\(origin)\n管理口令：\(token)", into: app.buttons["family-setup-paste"])
+        }
         let family = app.descendants(matching: .any).matching(NSPredicate(
             format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "family-conversation-", "Sprint Parent"
         )).firstMatch
@@ -126,9 +147,9 @@ final class LaunchTests: XCTestCase {
         XCTAssertTrue(ai.exists)
     }
 
-    private func paste(_ invitation: String, into button: XCUIElement) {
+    private func paste(_ invitation: String?, into button: XCUIElement) {
         XCTAssertTrue(button.waitForExistence(timeout: 8))
-        UIPasteboard.general.string = invitation
+        if let invitation { UIPasteboard.general.string = invitation }
         let enabled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in button.isEnabled }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 7), .completed)
         button.tap()
@@ -147,7 +168,13 @@ final class LaunchTests: XCTestCase {
         keepScreenshot(app, named: "family-role-picker")
         child.tap()
         XCTAssertTrue(app.navigationBars["家人管理"].waitForExistence(timeout: 5))
+        let copy = app.buttons["copy-install-prompt"]
+        XCTAssertTrue(copy.isHittable)
+        copy.tap()
+        XCTAssertTrue(app.buttons["已复制，去电脑粘贴"].exists)
+        keepScreenshot(app, named: "install-guide")
         XCTAssertTrue(app.buttons["family-setup-paste"].exists)
+        if !app.buttons["选择身份"].isHittable { app.swipeUp() }
         app.buttons["选择身份"].tap()
         parent.tap()
         XCTAssertTrue(app.buttons["pairing-paste"].waitForExistence(timeout: 5))
