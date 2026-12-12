@@ -102,6 +102,8 @@ final class LaunchTests: XCTestCase {
             format: "label CONTAINS %@ AND label CONTAINS %@", "小雨，AI 代答", "库存"
         )).firstMatch
         XCTAssertTrue(ai.waitForExistence(timeout: 90))
+        assertVisibleReply(ai, above: composer)
+        keepScreenshot(app, named: "parent-keyboard")
 
         app.buttons["关于"].tap()
         app.buttons["选择身份"].tap()
@@ -113,6 +115,7 @@ final class LaunchTests: XCTestCase {
             format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "family-conversation-", "Sprint Parent"
         )).firstMatch
         XCTAssertTrue(family.waitForExistence(timeout: 15))
+        keepScreenshot(app, named: "family-inbox")
         family.tap()
         let childDraft = app.descendants(matching: .any).matching(identifier: "写给Sprint Parent").firstMatch
         XCTAssertTrue(childDraft.waitForExistence(timeout: 7))
@@ -131,6 +134,8 @@ final class LaunchTests: XCTestCase {
         ).firstMatch
         XCTAssertTrue(direct.waitForExistence(timeout: 15))
         XCTAssertTrue(ai.exists)
+        assertVisibleReply(direct, above: composer)
+        assertVisibleReply(ai, above: composer)
         keepScreenshot(app, named: "parent-both-sources")
 
         app.buttons["关于"].tap()
@@ -145,6 +150,16 @@ final class LaunchTests: XCTestCase {
         app.buttons["我是家长"].tap()
         XCTAssertTrue(direct.waitForExistence(timeout: 15))
         XCTAssertTrue(ai.exists)
+        assertVisibleReply(direct, above: composer)
+        assertVisibleReply(ai, above: composer)
+        keepScreenshot(app, named: "parent-reopen")
+    }
+
+    private func assertVisibleReply(_ reply: XCUIElement, above composer: XCUIElement) {
+        let visible = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            reply.isHittable && reply.frame.maxY <= composer.frame.minY
+        }, object: reply)
+        XCTAssertEqual(XCTWaiter.wait(for: [visible], timeout: 5), .completed)
     }
 
     private func paste(_ invitation: String?, into button: XCUIElement) {
@@ -170,6 +185,7 @@ final class LaunchTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["家人管理"].waitForExistence(timeout: 5))
         let copy = app.buttons["copy-install-prompt"]
         XCTAssertTrue(copy.isHittable)
+        keepScreenshot(app, named: "install-start")
         copy.tap()
         XCTAssertTrue(app.buttons["已复制，去电脑粘贴"].exists)
         keepScreenshot(app, named: "install-guide")
@@ -287,7 +303,7 @@ final class LaunchTests: XCTestCase {
                 app.terminate()
                 app.launch()
             }
-            XCTAssertFalse(app.staticTexts["没找到口令。回微信长按孩子发的那条，点「复制」，再回来"].exists)
+            XCTAssertFalse(app.staticTexts["没找到口令。请复制孩子发来的整条邀请，再点「粘贴」。"].exists)
             pasteFreshText(in: app, at: CGVector(dx: point.0, dy: point.1))
         }
         let invalidPaste = XCTAttachment(screenshot: app.screenshot())
@@ -308,7 +324,7 @@ final class LaunchTests: XCTestCase {
         let permission = XCTNSPredicateExpectation(
             predicate: NSPredicate { _, _ in springboard.alerts.count + app.alerts.count > 0 }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [permission], timeout: 3), .timedOut)
-        XCTAssertTrue(app.staticTexts["没找到口令。回微信长按孩子发的那条，点「复制」，再回来"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["没找到口令。请复制孩子发来的整条邀请，再点「粘贴」。"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "消息").firstMatch.exists)
         print("pairing-paste alerts: \(springboard.alerts.count + app.alerts.count)")
     }

@@ -10,6 +10,9 @@
 		EDD5DA000000000000000002 /* FamilyAdminScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDD5DA000000000000000001; };
 		0E0487534670EA9560C1E8E5 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = DE9C2943313766C656FF26BF /* Foundation.framework */; };
 		11A86649037859DE60A01070 /* WhatchaApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = E13BCACD26869F7E3405EEB6 /* WhatchaApp.swift */; };
+		11A86649037859DE60A01071 /* FamilyDesign.swift in Sources */ = {isa = PBXBuildFile; fileRef = E13BCACD26869F7E3405EEB7 /* FamilyDesign.swift */; };
+		11A86649037859DE60A01072 /* FamilyConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = E13BCACD26869F7E3405EEB8 /* FamilyConnection.swift */; };
+		11A86649037859DE60A01073 /* FamilyConversationScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = E13BCACD26869F7E3405EEB9 /* FamilyConversationScreen.swift */; };
 		1DCB404EB7E555B75BF30EC8 /* WhatchaCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 96EE7354A37A6BC75993386B /* WhatchaCore.framework */; };
 		30C64A1CB0CC9CDA1B98C67F /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = DE9C2943313766C656FF26BF /* Foundation.framework */; };
 		44989D00CD4778617387CEEB /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = DE9C2943313766C656FF26BF /* Foundation.framework */; };
@@ -103,6 +106,9 @@
 		DA3A70B0A030771EB9F74CB1 /* WhatchaUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = WhatchaUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		DE9C2943313766C656FF26BF /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS14.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
 		E13BCACD26869F7E3405EEB6 /* WhatchaApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WhatchaApp.swift; sourceTree = "<group>"; };
+		E13BCACD26869F7E3405EEB7 /* FamilyDesign.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FamilyDesign.swift; sourceTree = "<group>"; };
+		E13BCACD26869F7E3405EEB8 /* FamilyConnection.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FamilyConnection.swift; sourceTree = "<group>"; };
+		E13BCACD26869F7E3405EEB9 /* FamilyConversationScreen.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FamilyConversationScreen.swift; sourceTree = "<group>"; };
 		E31621978245BDB6A42028B1 /* LaunchTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LaunchTests.swift; sourceTree = "<group>"; };
 		F01F13D2A80961B50BEF2010 /* AvatarTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AvatarTests.swift; sourceTree = "<group>"; };
 		F3F28F57173F887F88C50D2D /* Identity.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Identity.swift; sourceTree = "<group>"; };
@@ -242,6 +248,9 @@
 				61E6218A2E3C9D6BD3B8D1A0 /* ChatScreen.swift */,
 				332EBF9E4A1DAF13ED7ECF62 /* SilentIdentity.swift */,
 				E13BCACD26869F7E3405EEB6 /* WhatchaApp.swift */,
+				E13BCACD26869F7E3405EEB7 /* FamilyDesign.swift */,
+				E13BCACD26869F7E3405EEB8 /* FamilyConnection.swift */,
+				E13BCACD26869F7E3405EEB9 /* FamilyConversationScreen.swift */,
 				EDD5DA000000000000000001 /* FamilyAdminScreen.swift */,
 				7FEE3A0B9139D25E37692995 /* Resources */,
 				75552047CEBDB5E06F906AA7 /* Assets.xcassets */,
@@ -477,6 +486,9 @@
 				E56C56B705206B8EFDE6A5F8 /* ChatScreen.swift in Sources */,
 				7CEE6CFAD3DBAB62A6C351C8 /* SilentIdentity.swift in Sources */,
 				11A86649037859DE60A01070 /* WhatchaApp.swift in Sources */,
+				11A86649037859DE60A01071 /* FamilyDesign.swift in Sources */,
+				11A86649037859DE60A01072 /* FamilyConnection.swift in Sources */,
+				11A86649037859DE60A01073 /* FamilyConversationScreen.swift in Sources */,
 				EDD5DA000000000000000002 /* FamilyAdminScreen.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

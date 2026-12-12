@@ -35,7 +35,8 @@ public struct Pairing: Codable, Equatable {
 
     public static func parse(_ text: String) -> Pairing? {
         guard !text.contains("管理口令："), text.components(separatedBy: "#WC1.").count == 2,
-              let range = text.range(of: #"#WC1\.([A-Za-z0-9_-]{59})#"#, options: .regularExpression) else { return nil }
+              let range = text.range(of: #"#WC1\.([A-Za-z0-9_-]{59})#"#, options: .regularExpression)
+        else { return nil }
         let payload = text[range].dropFirst(5).dropLast()
             .replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
         guard let bytes = Data(base64Encoded: payload + "="), bytes.count == 44 else { return nil }
@@ -119,7 +120,7 @@ public func pairingPasteHint(_ current: Pairing?, status: Status, text: String) 
     if text.contains("#WC1.") {
         return "邀请不完整或混有多条口令，请只复制一条完整的家人邀请。"
     }
-    return "没找到口令。回微信长按孩子发的那条，点「复制」，再回来"
+    return "没找到口令。请复制孩子发来的整条邀请，再点「粘贴」。"
 }
 
 public struct PairingStore {
@@ -128,11 +129,12 @@ public struct PairingStore {
     public init(defaults: UserDefaults = .standard) { self.defaults = defaults }
 
     public func load() -> Pairing? {
-        defaults.data(forKey: "pairing").map { try! JSONDecoder().decode(Pairing.self, from: $0) }
+        defaults.data(forKey: "pairing").flatMap { try? JSONDecoder().decode(Pairing.self, from: $0) }
     }
 
     public func save(_ pairing: Pairing) {
-        defaults.set(try! JSONEncoder().encode(pairing), forKey: "pairing")
+        guard let data = try? JSONEncoder().encode(pairing) else { return }
+        defaults.set(data, forKey: "pairing")
     }
 
     public func clear() { defaults.removeObject(forKey: "pairing") }
@@ -141,7 +143,7 @@ public struct PairingStore {
         let current = load()
         guard canPastePairing(current, status: status) else { return current }
         guard Pairing.parse(text) != nil else { return nil }
-        let pairing = pairingAfterPaste(current, status: status, text: text)!
+        guard let pairing = pairingAfterPaste(current, status: status, text: text) else { return nil }
         save(pairing)
         return pairing
     }

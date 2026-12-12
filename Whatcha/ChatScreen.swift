@@ -20,6 +20,7 @@ struct ChatScreen: View {
     @State private var preview: Data?
     @State private var previewIsDraft = false
     @State private var confirmPairingChange = false
+    @State private var nearLatest = true
     @State private var slowReply = false
     @FocusState private var typing: Bool
     @Environment(\.scenePhase) private var scenePhase
@@ -109,7 +110,7 @@ struct ChatScreen: View {
         GeometryReader { geometry in
             ScrollView {
                 VStack(spacing: 28) {
-                    Text("请孩子发来家人邀请，\n复制整条消息，再回来点「粘贴」")
+                    Text("复制孩子发来的整条邀请，\n再点下方「粘贴」")
                         .font(.system(size: bodySize, weight: .medium))
                         .lineSpacing(8)
                         .multilineTextAlignment(.center)
@@ -125,14 +126,18 @@ struct ChatScreen: View {
                     }
                     if let error = model.pairingError {
                         Text(error)
-                            .foregroundStyle(.red)
+                            .foregroundStyle(FamilyDesign.danger)
+                            .font(.title3)
                             .multilineTextAlignment(.center)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if model.replacingPairing { Button("返回原来的聊天") { model.cancelPairingReplacement() } }
-                    Link("隐私政策", destination: privacyPolicyURL)
-                        .font(.footnote)
-                    Button("选择身份", action: switchRole).font(.footnote)
+                    HStack(spacing: 24) {
+                        Button("选择身份", action: switchRole)
+                        Link("隐私政策", destination: privacyPolicyURL)
+                    }
+                    .font(.body)
+                    .frame(minHeight: 48)
                 }
                 .padding(24)
                 .frame(maxWidth: .infinity)
@@ -199,11 +204,11 @@ struct ChatScreen: View {
                     .font(.callout)
             }
         }
-            .foregroundStyle(.secondary)
-            .multilineTextAlignment(.center)
-            .lineSpacing(8)
-            .padding(.horizontal, 40)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .foregroundStyle(.secondary)
+        .multilineTextAlignment(.center)
+        .lineSpacing(8)
+        .padding(.horizontal, 40)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var conversation: some View {
@@ -225,13 +230,18 @@ struct ChatScreen: View {
                                            })
                             }
                         }
-                        Color.clear.frame(height: 1).id("bottom")
+                        Color.clear.frame(height: 1).id("thread-end")
                     }
                     .padding(.vertical, 8)
+                    .followLatest(in: "chatViewport", height: geometry.size.height,
+                                  following: $nearLatest, scroll: scroll)
                 }
-                .defaultScrollAnchor(.bottom)
-                .onChange(of: model.lines.count) { _, _ in scroll.scrollTo("bottom", anchor: .bottom) }
-                .onChange(of: geometry.size.height) { _, _ in scroll.scrollTo("bottom", anchor: .bottom) }
+                .coordinateSpace(name: "chatViewport")
+                .scrollDismissesKeyboard(.interactively)
+                .onChange(of: model.lines.last?.id) { _, _ in
+                    if model.lines.last?.fromParent == true { nearLatest = true }
+                    if nearLatest { scroll.scrollTo("thread-end") }
+                }
             }
         }
     }
@@ -288,7 +298,7 @@ struct ChatScreen: View {
                         draft = ""
                     } label: {
                         Text("发送")
-                            .foregroundStyle(.white)
+                            .foregroundStyle(Color.black)
                             .frame(minWidth: 88, minHeight: 60)
                             .background(wechatGreen, in: RoundedRectangle(cornerRadius: 6))
                     }
@@ -308,6 +318,7 @@ struct ChatScreen: View {
 
 struct FamilyPasteControl: UIViewRepresentable {
     let identifier: String
+    var management = false
     var onPaste: (String) -> Void
     var onFailure: () -> Void
 
@@ -317,8 +328,8 @@ struct FamilyPasteControl: UIViewRepresentable {
         let configuration = UIPasteControl.Configuration()
         configuration.displayMode = .labelOnly
         configuration.cornerStyle = .capsule
-        configuration.baseBackgroundColor = UIColor(red: 7/255, green: 138/255, blue: 71/255, alpha: 1)
-        configuration.baseForegroundColor = .white
+        configuration.baseBackgroundColor = management ? UIColor(FamilyDesign.text) : UIColor(FamilyDesign.success)
+        configuration.baseForegroundColor = management ? UIColor(FamilyDesign.primaryLabel) : .white
         let control = UIPasteControl(configuration: configuration)
         control.target = context.coordinator
         control.accessibilityIdentifier = identifier
@@ -371,8 +382,9 @@ private struct MessageRow: View {
     var body: some View {
         VStack(spacing: 8) {
             if !line.fromParent {
-                Text(sender)
-                    .font(.subheadline.weight(.medium))
+                Text(line.childSequence == nil ? "\(agentName) · AI 代答" : "\(agentName) · 本人")
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(line.childSequence == nil ? FamilyDesign.muted : FamilyDesign.success)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.leading, 82)
                     .accessibilityHidden(true)
@@ -431,9 +443,7 @@ private struct MessageRow: View {
 
     private var bubbleColor: Color {
         if line.fromParent { return parentGreen }
-        return line.childSequence == nil
-            ? Color(red: 236/255, green: 228/255, blue: 250/255)
-            : Color(red: 213/255, green: 235/255, blue: 250/255)
+        return .white
     }
 
     private var avatar: some View {
@@ -444,7 +454,7 @@ private struct MessageRow: View {
                 Text(String(agentName.prefix(1)))
                     .font(.system(size: bodySize, weight: .semibold))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color(red: 224/255, green: 236/255, blue: 250/255))
+                    .background(.white)
             }
         }
         .frame(width: 60, height: 60)

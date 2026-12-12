@@ -2,7 +2,7 @@
 
 Whatcha is an iPhone app for parents and children. The parent opens a conversation named for the child. The child manages invitations and messages from the same app. Use [BACKLOG.md](BACKLOG.md) to check which flows have passed release verification.
 
-For first-time child setup, copy the [installation prompt](Whatcha/INSTALL.md) into Codex or Claude Code on a computer that stays online. The setup produces a private management invitation with separate lines beginning `家庭服务：` and `管理口令：`. Copy it and tap Paste under `管理邀请`, or enter the two values manually. Share ordinary family invitations from the connected child screen.
+For first-time child setup, copy the [installation prompt](Whatcha/INSTALL.md) into Codex or Claude Code on a computer that stays online. The setup produces a private management invitation with separate lines beginning `家庭服务：` and `管理口令：`. Copy it and tap Paste under `连接这部手机`, or expand `高级选项 · 手动连接` to enter the two values manually. Keep this management invitation private. Share ordinary family invitations from the connected child screen.
 
 Open `Whatcha.xcodeproj`. A parent copies the complete invitation from the child, returns to the app and taps the native 「粘贴」 button. The button is the system UIPasteControl, so the app reads text only after that tap and iOS asks no permission. The app saves the decoded pairing in UserDefaults and locks ordinary pasting once the agent accepts the phone. A refused, unaccepted pairing returns to the paste screen for a fresh code and stops retrying. Use 关于 → 重新配对 to change an accepted pairing. The previous conversation remains available until the new pairing succeeds. See the [invitation audit](INVITATION-AUDIT.md). The phone creates its own Ed25519 identity in Keychain on first launch.
 
