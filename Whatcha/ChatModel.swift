@@ -8,6 +8,7 @@ final class ChatModel: ObservableObject {
     @Published private(set) var status: Status
     @Published private(set) var pairingError: String?
     @Published private(set) var replacingPairing = false
+    @Published private(set) var directRepliesDelayed = false
     private let store: ChatStore
     private let pairingStore: PairingStore
     private var pairing: Pairing?
@@ -82,6 +83,7 @@ final class ChatModel: ObservableObject {
         link?.onDisconnected = nil
         link?.onEvent = nil
         link?.drop()
+        directRepliesDelayed = false
         self.pairing = pairing
         if pairing.refused && !pairing.accepted {
             status = .refused
@@ -152,6 +154,7 @@ final class ChatModel: ObservableObject {
                 }
                 guard code == 200 else { throw URLError(.badServerResponse) }
                 let page = try JSONDecoder().decode(ChildMessagePage.self, from: data)
+                directRepliesDelayed = false
                 let combined = lines.addingChildMessages(page.messages)
                 if combined.count != lines.count {
                     snapshot.lines = combined
@@ -159,6 +162,8 @@ final class ChatModel: ObservableObject {
                     if page.messages.count == 100 { delay = 0 }
                 }
             } catch {
+                guard !Task.isCancelled, childMessagesOrigin == origin, pairing?.agent == agent else { return }
+                directRepliesDelayed = true
                 delay = 10
             }
             try? await Task.sleep(for: .seconds(delay))

@@ -34,7 +34,8 @@ public struct Pairing: Codable, Equatable {
     }
 
     public static func parse(_ text: String) -> Pairing? {
-        guard let range = text.range(of: #"#WC1\.([A-Za-z0-9_-]{59})#"#, options: .regularExpression) else { return nil }
+        guard !text.contains("管理口令："), text.components(separatedBy: "#WC1.").count == 2,
+              let range = text.range(of: #"#WC1\.([A-Za-z0-9_-]{59})#"#, options: .regularExpression) else { return nil }
         let payload = text[range].dropFirst(5).dropLast()
             .replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
         guard let bytes = Data(base64Encoded: payload + "="), bytes.count == 44 else { return nil }
@@ -42,8 +43,14 @@ public struct Pairing: Codable, Equatable {
             .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
         var pairing = Pairing(agent: "0x" + bytes.prefix(32).hex, invite: token)
         let prefix = "家庭消息："
-        if let line = text.split(whereSeparator: \.isNewline).first(where: { $0.hasPrefix(prefix) }) {
-            pairing.familyOrigin = familyHTTPSOrigin(String(line.dropFirst(prefix.count)))
+        // A missing legacy field is valid. A broken one silently loses direct replies.
+        let endpoints = text.split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { $0.hasPrefix("家庭消息") }
+        if let line = endpoints.first {
+            guard endpoints.count == 1, line.hasPrefix(prefix),
+                  let origin = familyHTTPSOrigin(String(line.dropFirst(prefix.count))) else { return nil }
+            pairing.familyOrigin = origin
         }
         return pairing
     }
@@ -106,6 +113,12 @@ public func pairingPasteHint(_ current: Pairing?, status: Status, text: String) 
         return "这条口令用过了，请孩子重新发一条"
     }
     if Pairing.parse(text) != nil { return "这条口令收到了，正在连接，请稍等" }
+    if text.contains("管理口令：") {
+        return "这是孩子的管理邀请，请孩子在「邀请家人」里生成家人口令。"
+    }
+    if text.contains("#WC1.") {
+        return "邀请不完整或混有多条口令，请只复制一条完整的家人邀请。"
+    }
     return "没找到口令。回微信长按孩子发的那条，点「复制」，再回来"
 }
 

@@ -109,7 +109,7 @@ struct ChatScreen: View {
         GeometryReader { geometry in
             ScrollView {
                 VStack(spacing: 28) {
-                    Text("请孩子在微信里发来口令，\n长按复制，再回到这里点「粘贴」")
+                    Text("请孩子发来家人邀请，\n复制整条消息，再回来点「粘贴」")
                         .font(.system(size: bodySize, weight: .medium))
                         .lineSpacing(8)
                         .multilineTextAlignment(.center)
@@ -163,6 +163,12 @@ struct ChatScreen: View {
                 }
             Divider()
             if let trouble = statusText(model.status) { statusStrip(trouble) }
+            if model.status == .online && model.childMessagesOrigin == nil {
+                Text("这条口令只能收到 AI 代答。要收本人回复，请孩子发完整的新邀请。")
+                    .font(.callout).padding(8)
+            } else if model.status == .online && model.directRepliesDelayed {
+                statusStrip("本人回复暂时收不到，正在自动重试。").font(.callout)
+            }
             if slowReply && model.status == .online {
                 Button("等得有点久，检查连接") { model.checkConnection() }
                     .font(.callout)
@@ -186,7 +192,13 @@ struct ChatScreen: View {
     }
 
     private var emptyChat: some View {
-        Text(emptyChatHint(model.snapshot.title, status: model.status))
+        VStack(spacing: 12) {
+            Text(emptyChatHint(model.snapshot.title, status: model.status))
+            if model.status == .online {
+                Text("AI 可以先代答。收到代答不代表本人已读。")
+                    .font(.callout)
+            }
+        }
             .foregroundStyle(.secondary)
             .multilineTextAlignment(.center)
             .lineSpacing(8)
@@ -357,7 +369,14 @@ private struct MessageRow: View {
     @ScaledMetric private var bodySize: CGFloat = 24
 
     var body: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: 8) {
+            if !line.fromParent {
+                Text(sender)
+                    .font(.subheadline.weight(.medium))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.leading, 82)
+                    .accessibilityHidden(true)
+            }
             HStack(alignment: .top, spacing: 0) {
                 if line.fromParent { Spacer(minLength: 0) }
                 if !line.fromParent { avatar; tail }
