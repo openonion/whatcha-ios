@@ -137,7 +137,7 @@ final class PairingTests: XCTestCase {
         for status in Status.allCases {
             for current in [nil, expected, expected.afterRefused()] {
                 XCTAssertEqual(pairingPasteHint(current, status: status, text: "普通微信消息"),
-                               "没找到口令。回微信长按孩子发的那条，点「复制」，再回来")
+                               "没找到口令。请复制孩子发来的整条邀请，再点「粘贴」。")
             }
         }
     }
@@ -251,11 +251,21 @@ final class PairingTests: XCTestCase {
         }
     }
 
+    func testDamagedLocalPairingAllowsFreshInvite() {
+        withDefaults { defaults, _ in
+            defaults.set(Data("{".utf8), forKey: "pairing")
+            let store = PairingStore(defaults: defaults)
+            XCTAssertNil(store.load())
+            XCTAssertEqual(store.pair(from: code), expected)
+            XCTAssertEqual(store.load(), expected)
+        }
+    }
+
     func testParsedTokenIsSubmittedAsInviteCode() throws {
         let pairing = try XCTUnwrap(Pairing.parse(code))
         var link = AgentProtocol(pairing: pairing, wire: Wire(me: Identity(), agent: pairing.agent))
         let outgoing = try XCTUnwrap(link.receive(#"{"type":"ONBOARD_REQUIRED"}"#).outgoing)
-        let frame = try JSONSerialization.jsonObject(with: Data(outgoing.utf8)) as! Frame
+        let frame = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(outgoing.utf8)) as? Frame)
         XCTAssertEqual(frame["type"] as? String, "ONBOARD_SUBMIT")
         XCTAssertEqual((frame["payload"] as? Frame)?["invite_code"] as? String, expected.invite)
         XCTAssertEqual((frame["payload"] as? Frame)?["to"] as? String, expected.agent)

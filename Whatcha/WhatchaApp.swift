@@ -31,40 +31,11 @@ struct WhatchaApp: App {
                 } else if role == "child" {
                     FamilyAdminScreen { role = "" }
                 } else {
-                    VStack(spacing: 12) {
-                        Spacer()
-                        Text("在干嘛")
-                            .font(.largeTitle.weight(.semibold))
-                            .accessibilityAddTraits(.isHeader)
-                        Button {
-                            role = "parent"
-                        } label: {
-                            Text("我是家长")
-                                .font(.title2.bold())
-                                .frame(maxWidth: .infinity, minHeight: 64)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(Color(red: 0.03, green: 0.48, blue: 0.27))
-                        Spacer()
-                        Button {
-                            role = "child"
-                        } label: {
-                            Text("我是孩子 · 管理家人")
-                                .font(.subheadline)
-                                .frame(minHeight: 48)
-                                .padding(.horizontal, 16)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: 420)
-                    .padding(.horizontal, 28)
-                    .padding(.bottom, 12)
+                    FamilyEntry(parent: { role = "parent" }, child: { role = "child" })
                 }
             }
             .environmentObject(notifications)
-            .preferredColorScheme(.light)
+            .preferredColorScheme(role == "parent" || previewParent ? .light : nil)
         }
     }
 }

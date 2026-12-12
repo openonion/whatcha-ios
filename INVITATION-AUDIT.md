@@ -33,3 +33,13 @@
 iOS 27.2 模拟器通过常规测试 95 项，5 项按环境跳过。另跑生成邀请的双角色用例通过，使用本地模拟中继和固定的虚构回答。已确认安装页随 App 打包，测试点击复制并检查反馈。尚未在干净电脑上运行两种工具或验证两台手机的同时更新。
 
 [安装提示词](docs/first-invite/install-guide.png) · [家人邀请](docs/first-invite/child-invite.png) · [回复来源](docs/first-invite/parent-both-sources.png)
+
+## 界面和对话可见性回归
+
+孩子在「家人管理」按顺序完成电脑安装和手机连接。电脑复制的管理邀请只给自己用。分享区显示家人称呼，区分已复制和已配对。收到最新家人列表后，只保留仍待配对的邀请。入口和孩子端采用 [OpenOnion Design](https://github.com/openonion/design) 的浅色、深色和操作按钮规范。家长聊天保留浅灰底、绿色发出气泡、白色收到气泡和大字，正文上方明确标出 AI 代答或本人。
+
+此前家长回到短对话时，两条回复都已保存，屏幕上却只有一条提问。大字号连续对话也能复现最新回复被输入栏挡住。双角色用例增加可见性检查，要求回复可点且底边不超过输入框顶边。另用 XXXL 字号、键盘常驻和逐轮编号的固定代答，连续七轮检查最新消息，冷启动后再核对第七轮。
+
+[身份选择](docs/family-experience/family-role-picker.png) · [安装与连接](docs/family-experience/install-start.png) · [邀请妈妈](docs/family-experience/child-invite.png) · [重启后的家长聊天](docs/family-experience/parent-reopen.png) · [大字号第七轮](docs/family-experience/parent-large.png)
+
+2026-12-12，iOS 27.2 模拟器常规测试 96 项通过，5 项默认跳过。无签名 Release 设备构建通过。另在第二台 Mac 启动隔离的家庭服务，使用测试中继和固定回答。模拟器切换两种身份，验证邀请签发、配对和本人回复。在延迟 7 秒返回代答的测试中，家长上翻至第一轮，回复到达后仍停留在原处，滑到底部可读到新回复。仍需验证两台真机、生产中继、真实模型和手机信任的 HTTPS 安装流程。

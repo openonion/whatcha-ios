@@ -1,116 +1,7 @@
 import CryptoKit
-import Foundation
-import Security
 import SwiftUI
 import UserNotifications
 import WhatchaCore
-
-private struct FamilyMember: Decodable, Identifiable {
-    let id: String
-    let label: String
-    let paired: Bool
-}
-
-private struct FamilyConversation: Decodable, Identifiable {
-    struct Message: Decodable, Identifiable {
-        let id: String
-        let sender: String
-        let text: String
-        let at: Int64?
-    }
-
-    let id: String
-    let label: String
-    let messages: [Message]
-    let parent: String?
-}
-
-private struct FamilyOverview: Decodable {
-    let members: [FamilyMember]
-    let conversations: [FamilyConversation]
-    var handoffs: [Handoff]?
-
-    struct Handoff: Decodable, Identifiable {
-        let id: Int64
-        let parent: String
-        let text: String
-    }
-}
-
-private enum FamilyRequestError: Error { case unauthorized }
-
-private struct FamilyConnection: Codable {
-    let url: URL
-    let token: String
-
-    private static var key: [String: String] {
-        var account = "connection"
-        #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("-uitest-role-picker") {
-            account = ProcessInfo.processInfo.environment["WHATCHA_TEST_CHILD_CONNECTION"] ?? "test-picker"
-        }
-        #endif
-        return [
-            kSecClass as String: kSecClassGenericPassword as String,
-            kSecAttrService as String: "ai.openonion.whatcha.family",
-            kSecAttrAccount as String: account
-        ]
-    }
-
-    static func load() -> Self? {
-        var query: [String: Any] = key
-        query[kSecReturnData as String] = true
-        var result: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-              let data = result as? Data else { return nil }
-        return try? JSONDecoder().decode(Self.self, from: data)
-    }
-
-    func save() throws {
-        let data = try JSONEncoder().encode(self)
-        var status = SecItemUpdate(Self.key as CFDictionary, [kSecValueData: data] as CFDictionary)
-        if status == errSecItemNotFound {
-            var entry: [String: Any] = Self.key
-            entry[kSecValueData as String] = data
-            entry[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-            status = SecItemAdd(entry as CFDictionary, nil)
-        }
-        guard status == errSecSuccess else { throw CocoaError(.fileWriteUnknown) }
-    }
-
-    static func remove() -> Bool {
-        let status = SecItemDelete(key as CFDictionary)
-        return status == errSecSuccess || status == errSecItemNotFound
-    }
-
-    func request<T: Decodable>(_ path: String, query: [URLQueryItem] = [], body: Data? = nil) async throws -> T {
-        var parts = URLComponents(url: url.appendingPathComponent(path), resolvingAgainstBaseURL: false)
-        if !query.isEmpty { parts?.queryItems = query }
-        guard let requestURL = parts?.url else { throw URLError(.badURL) }
-        var request = URLRequest(url: requestURL, timeoutInterval: 15)
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        if let body {
-            request.httpMethod = "POST"
-            request.httpBody = body
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        }
-        let session = URLSession(configuration: .ephemeral, delegate: FamilyRequestDelegate(), delegateQueue: nil)
-        defer { session.finishTasksAndInvalidate() }
-        let (data, response) = try await session.data(for: request)
-        guard let response = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
-        if response.statusCode == 401 { throw FamilyRequestError.unauthorized }
-        guard (200..<300).contains(response.statusCode) else { throw URLError(.badServerResponse) }
-        return try JSONDecoder().decode(T.self, from: data)
-    }
-}
-
-final class FamilyRequestDelegate: NSObject, URLSessionTaskDelegate {
-    func urlSession(_ session: URLSession, task: URLSessionTask,
-                    willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
-                    completionHandler: @escaping (URLRequest?) -> Void) {
-        completionHandler(nil)
-    }
-}
 
 private struct InstallGuide: View {
     @State private var copied = false
@@ -125,21 +16,78 @@ private struct InstallGuide: View {
     }()
 
     var body: some View {
-        Section("第一次用？在电脑上安装") {
-            Text("把安装提示词粘贴到电脑上的 Codex 或 Claude Code，发送后按提示操作。")
+        VStack(alignment: .leading, spacing: 16) {
+            StepHeading(number: 1, title: "在电脑上安装", symbol: "laptopcomputer")
+            Text("把提示词发给电脑上的 Codex 或 Claude Code，让它帮你安装家庭服务。")
+                .foregroundStyle(FamilyDesign.muted).fixedSize(horizontal: false, vertical: true)
             if let prompt = Self.prompt {
                 Button {
                     UIPasteboard.general.string = prompt
                     copied = true
                 } label: {
-                    Label(copied ? "已复制，去电脑粘贴" : "复制安装提示词", systemImage: "doc.on.doc")
+                    Label(copied ? "已复制，去电脑粘贴" : "复制安装提示词", systemImage: copied ? "checkmark" : "doc.on.doc")
                 }
+                .buttonStyle(FamilyAction(.start))
                 .accessibilityIdentifier("copy-install-prompt")
             }
             ShareLink(item: Self.page) {
                 Label("把安装页发到电脑", systemImage: "square.and.arrow.up")
             }
+            .buttonStyle(FamilyAction(.secondary))
         }
+        .familyPanel()
+    }
+}
+
+private struct StepHeading: View {
+    let number: Int
+    let title: String
+    let symbol: String
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(String(number))
+                .font(.headline.monospacedDigit())
+                .foregroundStyle(FamilyDesign.primaryLabel)
+                .padding(6)
+                .frame(minWidth: 32, minHeight: 32)
+                .background(FamilyDesign.text, in: Circle())
+            Text(title).font(.title3.bold())
+            Spacer(minLength: 0)
+            Image(systemName: symbol).foregroundStyle(FamilyDesign.muted).accessibilityHidden(true)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
+private extension View {
+    func familyPanel() -> some View {
+        padding(20)
+            .background(FamilyDesign.surface, in: RoundedRectangle(cornerRadius: 24))
+            .overlay { RoundedRectangle(cornerRadius: 24).strokeBorder(FamilyDesign.border) }
+    }
+
+    func familyInput() -> some View {
+        padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .frame(minHeight: 48)
+            .background(FamilyDesign.well, in: RoundedRectangle(cornerRadius: 14))
+            .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(FamilyDesign.border) }
+    }
+}
+
+private struct ShareableInvite {
+    let message: String
+    let name: String
+    let pendingID: String
+
+    init(message: String, name: String) throws {
+        guard let code = Pairing.parse(message)?.invite else { throw URLError(.cannotParseResponse) }
+        self.message = message
+        self.name = name
+        // family_overview identifies an unused invitation by its digest, never by the display name.
+        pendingID = SHA256.hash(data: Data(code.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 }
 
@@ -159,65 +107,121 @@ struct FamilyAdminScreen: View {
     @State private var endpoint = ""
     @State private var token = ""
     @State private var label = ""
-    @State private var invitation: String?
+    @State private var invitation: ShareableInvite?
     @State private var copiedInvite = false
+    @State private var copiedRepair = false
+    @State private var canRepair = false
+    @FocusState private var editingName: Bool
     @State private var showingInvite = false
     @State private var revoking: FamilyMember?
     @State private var busy = false
     @State private var error: String?
 
-    var body: some View {
-        NavigationStack {
-            Form {
-                if let connection {
+    private var setup: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                InstallGuide()
+                VStack(alignment: .leading, spacing: 16) {
+                    StepHeading(number: 2, title: "连接这部手机", symbol: "iphone")
+                    Text("复制电脑生成的管理邀请，回到这里粘贴。管理邀请只给自己用。")
+                        .foregroundStyle(FamilyDesign.muted)
+                    FamilyPasteControl(identifier: "family-setup-paste", management: true,
+                                       onPaste: useManagementInvite, onFailure: {
+                        error = "没能读取管理邀请，请重新复制后再粘贴。"
+                    })
+                    .frame(height: 52)
+                    .disabled(busy)
+                    if busy { ProgressView("正在连接…") }
                     if let error {
-                        Button { Task { await refresh(connection) } } label: {
-                            Label(error, systemImage: "arrow.clockwise").foregroundStyle(.red)
+                        Text(error).font(.callout).foregroundStyle(FamilyDesign.danger)
+                        if canRepair {
+                            Button(copiedRepair ? "已复制，发给电脑上的 AI" : "复制排查提示词") {
+                                UIPasteboard.general.string = """
+                                我的「在干嘛」手机端无法连接家庭服务。请在上次的安装目录继续排查，保留原有配对。
+                                检查服务状态、手机能否访问 HTTPS 地址、证书、管理口令配置和家长的本人消息地址。
+                                不要输出任何口令，不要把 localhost 当成手机地址。改动外网访问设置前先问我。
+                                验证后请在电脑本地私下提供完整管理邀请，再告诉我如何在手机上确认。
+                                """
+                                copiedRepair = true
+                            }
+                            .buttonStyle(FamilyAction(.secondary))
                         }
-                        .disabled(busy)
                     }
-                    if overview != nil && conversations.isEmpty {
-                        invitationSection(connection)
-                        messageSection(connection)
-                    } else {
-                        messageSection(connection)
-                        invitationSection(connection)
-                    }
-                    memberSection
-                    Section("设置") {
-                        Button(registeredToken.isEmpty ? "开启留言提醒" : "关闭留言提醒") {
-                            Task { await toggleNotifications(connection) }
-                        }.disabled(busy || requestingNotifications)
-                        Button("退出管理员连接") {
-                            Task { await disconnect(connection) }
-                        }.disabled(busy || requestingNotifications)
-                    }
-                } else {
-                    InstallGuide()
-                    Section("已有管理邀请？在这里粘贴") {
-                        Text("安装后，复制电脑生成的管理邀请。只给自己用，不要发给家人。")
-                            .foregroundStyle(.secondary)
-                        FamilyPasteControl(identifier: "family-setup-paste", onPaste: useManagementInvite, onFailure: {
-                            error = "没能读取管理邀请，请重新复制后再粘贴。"
-                        })
-                        .frame(height: 52)
-                        .disabled(busy)
-                        if let error { Text(error).foregroundStyle(.red) }
-                    }
-                    DisclosureGroup("高级选项 · 手动连接") {
+                }
+                .familyPanel()
+                DisclosureGroup("高级选项 · 手动连接") {
+                    VStack(spacing: 12) {
                         TextField("HTTPS 地址", text: $endpoint, prompt: Text("家庭服务地址"))
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
                             .accessibilityIdentifier("family-service-address")
                             .keyboardType(.URL)
-                        SecureField("管理员口令", text: $token)
-                        Button("连接") { connect() }.disabled(busy || endpoint.isEmpty || token.isEmpty)
+                            .familyInput()
+                        SecureField("管理员口令", text: $token).familyInput()
+                        Button("连接") { connect() }
+                            .buttonStyle(FamilyAction(.confirm))
+                            .disabled(busy || endpoint.isEmpty || token.isEmpty)
                     }
+                    .padding(.top, 12)
                 }
-                if busy { ProgressView() }
-                Button("选择身份", action: switchRole).disabled(busy)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 12)
+                .font(.callout)
             }
+            .frame(maxWidth: 560)
+            .padding(20)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollDismissesKeyboard(.interactively)
+    }
+
+    private func dashboard(_ connection: FamilyConnection) -> some View {
+        List {
+            if let error {
+                Button { Task { await refresh(connection) } } label: {
+                    Label(error, systemImage: "arrow.clockwise").foregroundStyle(FamilyDesign.danger)
+                }
+                .disabled(busy)
+            }
+            if overview == nil && error == nil {
+                ProgressView("正在加载家人…")
+            } else if overview != nil && conversations.isEmpty {
+                invitationSection(connection)
+                messageSection(connection)
+            } else {
+                messageSection(connection)
+                invitationSection(connection)
+            }
+            memberSection
+            Section("设置") {
+                Button {
+                    Task { await toggleNotifications(connection) }
+                } label: {
+                    Label(registeredToken.isEmpty ? "开启留言提醒" : "关闭留言提醒", systemImage: "bell")
+                }.disabled(busy || requestingNotifications)
+                Button { Task { await disconnect(connection) } } label: {
+                    Label("退出管理员连接", systemImage: "rectangle.portrait.and.arrow.right")
+                }.disabled(busy || requestingNotifications)
+            }
+            .listRowBackground(FamilyDesign.surface)
+        }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .scrollDismissesKeyboard(.interactively)
+        .refreshable { await refresh(connection) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let connection { dashboard(connection) } else { setup }
+            }
+            .background(FamilyDesign.paper.ignoresSafeArea())
             .navigationTitle("家人管理")
-            .refreshable { if let connection { await refresh(connection) } }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("选择身份", action: switchRole).font(.subheadline.weight(.medium)).disabled(busy)
+                }
+            }
             .navigationDestination(isPresented: $showHandoffs) {
                 List {
                     if overview == nil {
@@ -248,6 +252,8 @@ struct FamilyAdminScreen: View {
                         }
                     }
                 }
+                .scrollContentBackground(.hidden)
+                .background(FamilyDesign.paper)
                 .navigationTitle("家人留言")
                 .refreshable { if let connection { await refresh(connection) } }
             }
@@ -292,44 +298,82 @@ struct FamilyAdminScreen: View {
                     guard !busy, !showHandoffs, overview != nil else { continue }
                     // Leave controls usable and preserve drafts during background updates.
                     let revision = refreshRevision
-                    guard var update: FamilyOverview = try? await current.request("family"),
+                    guard let update: FamilyOverview = try? await current.request("family"),
                           !Task.isCancelled, !busy, revision == refreshRevision, connection?.url == current.url,
                           connection?.token == current.token, overview != nil else { continue }
-                    update.handoffs?.removeAll { resolvedHandoffs.contains($0.id) }
-                    overview = update
+                    applyOverview(update)
                 }
             }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active, let connection { Task { await refresh(connection) } }
             }
         }
+        .tint(FamilyDesign.text)
+        .foregroundStyle(FamilyDesign.text)
+    }
+}
+
+// MARK: - Family list and invitations
+
+extension FamilyAdminScreen {
+    private var validLabel: Bool {
+        let name = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (1...40).contains(name.unicodeScalars.count)
     }
 
     private func invitationSection(_ connection: FamilyConnection) -> some View {
-        Section("邀请家人") {
-            if showingInvite || conversations.isEmpty || invitation != nil {
-                TextField("称呼，例如妈妈", text: $label)
-                    .accessibilityIdentifier("family-invite-label")
-                    .disabled(busy)
-                    .onChange(of: label) { _, value in
-                        if !value.isEmpty { invitation = nil }
+        Section {
+            if let invitation {
+                VStack(alignment: .leading, spacing: 12) {
+                    Label("给\(invitation.name)的邀请", systemImage: "envelope")
+                        .font(.title3.bold())
+                    Text("请单独发给\(invitation.name)。对方复制整条邀请，打开「在干嘛」，选「我是家长」后粘贴。")
+                        .foregroundStyle(FamilyDesign.muted)
+                    ShareLink(item: invitation.message) {
+                        Label("分享给\(invitation.name)", systemImage: "square.and.arrow.up")
                     }
-                Button("生成配对口令") { createInvitation(connection) }
-                    .disabled(busy || label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                if let invitation {
-                    Text("每条口令只给一位家人使用。请发送整条邀请，家人打开「在干嘛」选「我是家长」，再点「粘贴」。")
-                    Button(copiedInvite ? "已复制完整邀请" : "复制完整邀请") {
-                        UIPasteboard.general.setItems([["public.utf8-plain-text": invitation]],
-                                                       options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(600)])
+                    .buttonStyle(FamilyAction(.start))
+                    Button {
+                        UIPasteboard.general.setItems([["public.utf8-plain-text": invitation.message]],
+                            options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(600)])
                         copiedInvite = true
+                    } label: {
+                        Label(copiedInvite ? "已复制完整邀请" : "复制完整邀请", systemImage: "doc.on.doc")
                     }
+                    .buttonStyle(FamilyAction(.secondary))
                     .accessibilityIdentifier("copy-family-invite")
-                    ShareLink(item: invitation) { Label("把口令发给家人", systemImage: "square.and.arrow.up") }
+                    Button("邀请其他家人") {
+                        self.invitation = nil
+                        showingInvite = true
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.callout)
+                    .frame(maxWidth: .infinity, minHeight: 44)
                 }
+                .padding(.top, 12)
+            } else if showingInvite || conversations.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    Label("邀请家人", systemImage: "person.badge.plus").font(.title3.bold())
+                    Text("你怎么称呼对方？每位家人用一条单独的邀请。")
+                        .foregroundStyle(FamilyDesign.muted)
+                    TextField("称呼，例如妈妈", text: $label)
+                        .accessibilityIdentifier("family-invite-label")
+                        .focused($editingName)
+                        .familyInput()
+                        .disabled(busy)
+                    if label.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.count > 40 {
+                        Text("称呼最多 40 个字。").font(.callout).foregroundStyle(FamilyDesign.danger)
+                    }
+                    Button("生成配对口令") { createInvitation(connection) }
+                        .buttonStyle(FamilyAction(.start))
+                        .disabled(busy || !validLabel)
+                }
+                .padding(.vertical, 12)
             } else {
                 Button("添加家人", systemImage: "person.badge.plus") { showingInvite = true }
             }
         }
+        .listRowBackground(FamilyDesign.surface)
     }
 
     private func messageSection(_ connection: FamilyConnection) -> some View {
@@ -353,16 +397,27 @@ struct FamilyAdminScreen: View {
                 NavigationLink {
                     FamilyConversationScreen(connection: connection, conversation: conversation)
                 } label: {
-                    VStack(alignment: .leading) {
-                        Text(conversation.label)
-                        if let last = conversation.messages.last {
-                            Text(last.text).lineLimit(1).foregroundStyle(.secondary)
+                    HStack(spacing: 12) {
+                        Text(String(conversation.label.prefix(1))).font(.headline)
+                            .frame(width: 40, height: 40)
+                            .background(FamilyDesign.well, in: Circle())
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(conversation.label).font(.headline)
+                            Text(preview(for: conversation))
+                                .font(.subheadline).lineLimit(1).foregroundStyle(FamilyDesign.muted)
                         }
                     }
                 }
                 .accessibilityIdentifier("family-conversation-\(conversation.id)")
             }
         }
+        .listRowBackground(FamilyDesign.surface)
+    }
+
+    private func preview(for conversation: FamilyConversation) -> String {
+        guard let last = conversation.messages.last else { return "已配对，打个招呼吧" }
+        return last.sender == "user" ? last.text : "AI 代答 · \(last.text)"
     }
 
     private func senderName(_ handoff: FamilyOverview.Handoff) -> String {
@@ -372,12 +427,19 @@ struct FamilyAdminScreen: View {
     private var memberSection: some View {
         Section("家人") {
             ForEach(overview?.members ?? []) { member in
-                LabeledContent(member.label, value: member.paired ? "已配对" : "待配对")
+                LabeledContent(member.label) {
+                    HStack(spacing: 8) {
+                        Circle().fill(member.paired ? FamilyDesign.success : FamilyDesign.muted)
+                            .frame(width: 8, height: 8).accessibilityHidden(true)
+                        Text(member.paired ? "已配对" : "待配对").font(.subheadline)
+                    }
+                }
                     .swipeActions {
                         Button(member.paired ? "解除配对" : "撤销口令", role: .destructive) { revoking = member }
                     }
             }
         }
+        .listRowBackground(FamilyDesign.surface)
     }
 
     private var conversations: [FamilyConversation] {
@@ -387,8 +449,13 @@ struct FamilyAdminScreen: View {
             FamilyConversation(id: "member-\($0.id)", label: $0.label, messages: [], parent: $0.id)
         }
     }
+}
 
+// MARK: - Family service actions
+
+extension FamilyAdminScreen {
     private func connect() {
+        canRepair = false
         guard let url = familyHTTPSOrigin(endpoint) else {
             error = "请输入家庭服务的 HTTPS 地址。"
             return
@@ -397,6 +464,7 @@ struct FamilyAdminScreen: View {
     }
 
     private func useManagementInvite(_ text: String) {
+        canRepair = false
         guard let setup = FamilySetup.parse(text) else {
             if Pairing.parse(text) != nil {
                 error = "这是家人口令。请点「选择身份」，选「我是家长」后粘贴。"
@@ -409,6 +477,16 @@ struct FamilyAdminScreen: View {
     }
 
     private func connect(_ candidate: FamilyConnection) {
+        copiedRepair = false
+        canRepair = false
+        #if !targetEnvironment(simulator)
+        if let host = candidate.url.host?.lowercased(),
+           ["localhost", "localhost.", "0.0.0.0", "::1", "[::1]"].contains(host) || host.hasPrefix("127.") {
+            canRepair = true
+            error = "连接失败。这个地址只能在电脑上使用，请让电脑上的 AI 提供手机可访问的地址。"
+            return
+        }
+        #endif
         Task {
             guard !busy else { return }
             busy = true
@@ -422,9 +500,23 @@ struct FamilyAdminScreen: View {
                 endpoint = ""
                 error = nil
             } catch {
-                self.error = "连接失败。请核对地址、管理员口令和网络。"
+                canRepair = true
+                if case FamilyRequestError.unauthorized = error {
+                    self.error = "连接失败。管理口令不匹配，请重新复制最新的管理邀请。"
+                } else {
+                    self.error = "连接失败。请确认电脑在线、家庭服务正在运行。也可以把排查提示词发给电脑上的 AI。"
+                }
             }
         }
+    }
+
+    private func applyOverview(_ result: FamilyOverview) {
+        var update = result
+        update.handoffs?.removeAll { resolvedHandoffs.contains($0.id) }
+        if let invitation, !update.members.contains(where: { !$0.paired && $0.id == invitation.pendingID }) {
+            self.invitation = nil
+        }
+        overview = update
     }
 
     private func refresh(_ connection: FamilyConnection) async {
@@ -433,9 +525,8 @@ struct FamilyAdminScreen: View {
         busy = true
         defer { busy = false }
         do {
-            var update: FamilyOverview = try await connection.request("family")
-            update.handoffs?.removeAll { resolvedHandoffs.contains($0.id) }
-            overview = update
+            let update: FamilyOverview = try await connection.request("family")
+            applyOverview(update)
             error = nil
         } catch FamilyRequestError.unauthorized {
             endLocalConnection()
@@ -448,15 +539,18 @@ struct FamilyAdminScreen: View {
 
     private func createInvitation(_ connection: FamilyConnection) {
         struct Invitation: Decodable { let invitation: String }
+        editingName = false
+        let recipient = label.trimmingCharacters(in: .whitespacesAndNewlines)
         Task {
             busy = true
             invitation = nil
             defer { busy = false }
             do {
-                let body = try JSONEncoder().encode(["label": label])
+                let body = try JSONEncoder().encode(["label": recipient])
                 let result: Invitation = try await connection.request("family/invitations", body: body)
                 copiedInvite = false
-                invitation = result.invitation
+                invitation = try ShareableInvite(message: result.invitation, name: recipient)
+                showingInvite = false
                 label = ""
                 error = nil
                 busy = false
@@ -475,7 +569,7 @@ struct FamilyAdminScreen: View {
             let body = try JSONEncoder().encode(["id": member.id])
             let receipt: Receipt = try await connection.request("family/revoke", body: body)
             guard receipt.id == member.id else { throw URLError(.badServerResponse) }
-            invitation = nil
+            if invitation?.pendingID == member.id { invitation = nil }
             busy = false
             await refresh(connection)
         } catch {
@@ -487,7 +581,8 @@ struct FamilyAdminScreen: View {
     private func toggleNotifications(_ connection: FamilyConnection) async {
         do {
             if registeredToken.isEmpty {
-                guard try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) else {
+                let center = UNUserNotificationCenter.current()
+                guard try await center.requestAuthorization(options: [.alert, .sound]) else {
                     error = "可在 iPhone 设置中允许「在干嘛」发送提醒。"
                     return
                 }
@@ -546,8 +641,9 @@ struct FamilyAdminScreen: View {
         defer { busy = false }
         do {
             if !registeredToken.isEmpty {
-                do { try await setNotification(registeredToken, enabled: false, connection) }
-                catch FamilyRequestError.unauthorized {}
+                do {
+                    try await setNotification(registeredToken, enabled: false, connection)
+                } catch FamilyRequestError.unauthorized {}
             }
             endLocalConnection()
         } catch {
@@ -565,166 +661,10 @@ struct FamilyAdminScreen: View {
         self.connection = nil
         overview = nil
         invitation = nil
+        label = ""
+        showingInvite = false
         resolvedHandoffs = []
         failedHandoffs = []
         error = nil
-    }
-}
-
-private struct FamilyConversationScreen: View {
-    let connection: FamilyConnection
-    let conversation: FamilyConversation
-    @State private var manual: [ChildMessage] = []
-    @State private var hostMessages: [FamilyConversation.Message]?
-    @State private var acknowledged: [DisplayMessage] = []
-    @State private var draft = ""
-    @State private var pending: Outgoing?
-    @State private var busy = false
-    @State private var error: String?
-
-    private struct Outgoing: Codable {
-        var id = UUID().uuidString.lowercased()
-        let parent: String
-        let text: String
-    }
-
-    private struct DisplayMessage: Identifiable {
-        let id: String
-        let sender: String
-        let text: String
-        let at: Int64?
-    }
-
-    private var messages: [DisplayMessage] {
-        let host = (hostMessages ?? conversation.messages).map {
-            DisplayMessage(id: "host-\($0.id)", sender: $0.sender == "user" ? conversation.label : "AI 代答",
-                           text: $0.text, at: $0.at)
-        }
-        let sent = manual.map {
-            DisplayMessage(id: $0.id.uuidString.lowercased(), sender: "我", text: $0.text, at: $0.at)
-        }
-        let saved = Set(sent.map(\.id))
-        let direct = (sent + acknowledged.filter { !saved.contains($0.id) }).sorted {
-            ($0.at ?? 0) < ($1.at ?? 0)
-        }
-        var ordered: [DisplayMessage] = []
-        var next = 0
-        for message in host {
-            if let at = message.at {
-                while next < direct.count, let earlier = direct[next].at, earlier < at {
-                    ordered.append(direct[next])
-                    next += 1
-                }
-            }
-            ordered.append(message)
-        }
-        return ordered + direct.dropFirst(next)
-    }
-
-    var body: some View {
-        List {
-            ForEach(messages) { message in row(message.sender, message.text) }
-        }
-        .defaultScrollAnchor(.bottom)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if let parent = conversation.parent {
-                VStack(alignment: .leading, spacing: 8) {
-                    if let error { Text(error).font(.footnote).foregroundStyle(.red) }
-                    HStack(alignment: .bottom) {
-                        TextField("写给\(conversation.label)", text: $draft, axis: .vertical)
-                            .lineLimit(1...4)
-                            .textFieldStyle(.roundedBorder)
-                            .disabled(busy)
-                        Button(busy ? "发送中…" : "发送") { Task { await send(parent: parent) } }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(busy || !(1...2000).contains(text.count))
-                    }
-                }
-                .padding(.horizontal)
-                .padding(.vertical, 8)
-                .background(.bar)
-            }
-        }
-        .navigationTitle(conversation.label)
-        .refreshable { await refresh() }
-        .task {
-            if draft.isEmpty, let path = try? pendingURL(),
-               let data = try? Data(contentsOf: path),
-               let restored = try? JSONDecoder().decode(Outgoing.self, from: data) {
-                pending = restored
-                draft = restored.text
-            }
-            await refresh()
-        }
-    }
-
-    private var text: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
-
-    private func row(_ sender: String, _ text: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(sender).font(.caption).foregroundStyle(.secondary)
-            Text(text)
-        }
-    }
-
-    private func refresh() async {
-        guard let parent = conversation.parent else { return }
-        do {
-            var received: [ChildMessage] = []
-            var after: Int64 = 0
-            while !Task.isCancelled {
-                let page: ChildMessagePage = try await connection.request("family/sent-messages", query: [
-                    .init(name: "parent", value: parent), .init(name: "after", value: String(after))
-                ])
-                received += page.messages
-                guard page.messages.count == 100, let next = page.messages.last?.sequence, next > after else { break }
-                after = next
-            }
-            let latest: FamilyOverview = try await connection.request("family")
-            if !Task.isCancelled {
-                manual = received
-                hostMessages = latest.conversations.first { $0.id == conversation.id }?.messages
-                    ?? latest.conversations.first { $0.parent == parent }?.messages
-                    ?? []
-            }
-        } catch {
-            if !Task.isCancelled { self.error = "没能加载本人发出的消息，请下拉重试。" }
-        }
-    }
-
-    private func pendingURL() throws -> URL {
-        guard let parent = conversation.parent else { throw URLError(.badURL) }
-        let path = URL.applicationSupportDirectory.appending(path: "FamilyOutbox", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: path, withIntermediateDirectories: true)
-        let identifier = SHA256.hash(data: Data("\(connection.url.absoluteString)\n\(connection.token)\n\(parent)".utf8))
-            .map { String(format: "%02x", $0) }.joined()
-        return path.appending(path: identifier)
-    }
-
-    private func send(parent: String) async {
-        struct Receipt: Decodable { let id: String }
-        guard !busy else { return }
-        let outgoing = pending.flatMap { $0.text == text ? $0 : nil } ?? Outgoing(parent: parent, text: text)
-        pending = outgoing
-        busy = true
-        defer { busy = false }
-        do {
-            let path = try pendingURL()
-            let body = try JSONEncoder().encode(outgoing)
-            try body.write(to: path, options: [.atomic, .completeFileProtection])
-            let receipt: Receipt = try await connection.request("family/child-messages", body: body)
-            guard receipt.id == outgoing.id else { throw URLError(.badServerResponse) }
-            if !acknowledged.contains(where: { $0.id == receipt.id }) {
-                acknowledged.append(DisplayMessage(id: receipt.id, sender: "我", text: outgoing.text,
-                                                    at: Int64(Date().timeIntervalSince1970 * 1000)))
-            }
-            try? FileManager.default.removeItem(at: path)
-            draft = ""
-            pending = nil
-            error = nil
-            await refresh()
-        } catch {
-            self.error = "未能确认发送，请点「发送」重试。"
-        }
     }
 }

@@ -1,0 +1,110 @@
+import CryptoKit
+import Foundation
+import Security
+
+struct FamilyMember: Decodable, Identifiable {
+    let id: String
+    let label: String
+    let paired: Bool
+}
+
+struct FamilyConversation: Decodable, Identifiable {
+    struct Message: Decodable, Identifiable {
+        let id: String
+        let sender: String
+        let text: String
+        let at: Int64?
+    }
+
+    let id: String
+    let label: String
+    let messages: [Message]
+    let parent: String?
+}
+
+struct FamilyOverview: Decodable {
+    let members: [FamilyMember]
+    let conversations: [FamilyConversation]
+    var handoffs: [Handoff]?
+
+    struct Handoff: Decodable, Identifiable {
+        let id: Int64
+        let parent: String
+        let text: String
+    }
+}
+
+enum FamilyRequestError: Error { case unauthorized }
+
+struct FamilyConnection: Codable {
+    let url: URL
+    let token: String
+
+    private static var key: [String: String] {
+        var account = "connection"
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-uitest-role-picker") {
+            account = ProcessInfo.processInfo.environment["WHATCHA_TEST_CHILD_CONNECTION"] ?? "test-picker"
+        }
+        #endif
+        return [
+            kSecClass as String: kSecClassGenericPassword as String,
+            kSecAttrService as String: "ai.openonion.whatcha.family",
+            kSecAttrAccount as String: account
+        ]
+    }
+
+    static func load() -> Self? {
+        var query: [String: Any] = key
+        query[kSecReturnData as String] = true
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+              let data = result as? Data else { return nil }
+        return try? JSONDecoder().decode(Self.self, from: data)
+    }
+
+    func save() throws {
+        let data = try JSONEncoder().encode(self)
+        var status = SecItemUpdate(Self.key as CFDictionary, [kSecValueData: data] as CFDictionary)
+        if status == errSecItemNotFound {
+            var entry: [String: Any] = Self.key
+            entry[kSecValueData as String] = data
+            entry[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+            status = SecItemAdd(entry as CFDictionary, nil)
+        }
+        guard status == errSecSuccess else { throw CocoaError(.fileWriteUnknown) }
+    }
+
+    static func remove() -> Bool {
+        let status = SecItemDelete(key as CFDictionary)
+        return status == errSecSuccess || status == errSecItemNotFound
+    }
+
+    func request<T: Decodable>(_ path: String, query: [URLQueryItem] = [], body: Data? = nil) async throws -> T {
+        var parts = URLComponents(url: url.appendingPathComponent(path), resolvingAgainstBaseURL: false)
+        if !query.isEmpty { parts?.queryItems = query }
+        guard let requestURL = parts?.url else { throw URLError(.badURL) }
+        var request = URLRequest(url: requestURL, timeoutInterval: 15)
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        if let body {
+            request.httpMethod = "POST"
+            request.httpBody = body
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        let session = URLSession(configuration: .ephemeral, delegate: FamilyRequestDelegate(), delegateQueue: nil)
+        defer { session.finishTasksAndInvalidate() }
+        let (data, response) = try await session.data(for: request)
+        guard let response = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        if response.statusCode == 401 { throw FamilyRequestError.unauthorized }
+        guard (200..<300).contains(response.statusCode) else { throw URLError(.badServerResponse) }
+        return try JSONDecoder().decode(T.self, from: data)
+    }
+}
+
+final class FamilyRequestDelegate: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                    completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
