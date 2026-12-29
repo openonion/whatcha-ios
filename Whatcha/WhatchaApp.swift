@@ -77,12 +77,6 @@ final class FamilyNotificationDelegate: NSObject, UIApplicationDelegate, UNUserN
         return true
     }
 
-    func application(_ application: UIApplication, configurationForConnecting session: UISceneSession,
-                     options: UIScene.ConnectionOptions) -> UISceneConfiguration {
-        if let response = options.notificationResponse, let tap = Tap(response: response) { receive(tap) }
-        return session.configuration
-    }
-
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         // Legacy launch fallback. A silent delivery must never navigate on its own.
@@ -127,22 +121,42 @@ final class FamilyNotificationDelegate: NSObject, UIApplicationDelegate, UNUserN
         registrationFailed = true
     }
 
+    // iOS 27 calls UIKit follow-up work from the async delegate thunk off the
+    // main thread and aborts. Answer the completion-handler forms on the main thread.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
-                                            didReceive response: UNNotificationResponse) async {
-        guard let tap = Tap(response: response) else { return }
-        await receive(tap)
+                                            didReceive response: UNNotificationResponse,
+                                            withCompletionHandler completionHandler: @escaping () -> Void) {
+        let tap = Tap(response: response)
+        let finish: @MainActor @Sendable () -> Void = {
+            if let tap { self.receive(tap) }
+            completionHandler()
+        }
+        if Thread.isMainThread {
+            MainActor.assumeIsolated(finish)
+        } else {
+            DispatchQueue.main.async { MainActor.assumeIsolated(finish) }
+        }
     }
 
+    @MainActor
     private func receive(_ tap: Tap) {
-        // Scene connection and the center delegate can report the same tap.
+        // Cold start and the center delegate can report the same tap.
         guard lastResponse != tap else { return }
         lastResponse = tap
         pendingTap = tap
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
-                                            willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        FamilyPush(userInfo: notification.request.content.userInfo) != nil ? [.banner, .list, .sound] : []
+                                            willPresent notification: UNNotification,
+                                            withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        let options: UNNotificationPresentationOptions =
+            FamilyPush(userInfo: notification.request.content.userInfo) != nil ? [.banner, .list, .sound] : []
+        let finish: @MainActor @Sendable () -> Void = { completionHandler(options) }
+        if Thread.isMainThread {
+            MainActor.assumeIsolated(finish)
+        } else {
+            DispatchQueue.main.async { MainActor.assumeIsolated(finish) }
+        }
     }
 }
 
