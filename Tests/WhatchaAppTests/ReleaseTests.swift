@@ -61,3 +61,16 @@ final class ReleaseTests: XCTestCase {
         }
     }
 }
+
+extension ReleaseTests {
+    func testPendingInviteDoesNotDuplicateOrReplacePairedPhones() {
+        let rows = FamilyMember.rows([
+            .init(id: "old", label: "Mom", paired: false),
+            .init(id: "phone", label: "Mom", paired: true),
+            .init(id: "tablet", label: "Mom", paired: true),
+            .init(id: "latest", label: "Mom", paired: false)
+        ])
+        XCTAssertEqual(rows.map(\.id), ["phone", "tablet"])
+        XCTAssertEqual(rows.compactMap { $0.pending?.id }, ["latest"])
+    }
+}
