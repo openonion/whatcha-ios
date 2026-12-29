@@ -103,7 +103,8 @@ struct FamilyAdminScreen: View {
     }
 
     @State private var path: [Destination] = []
-    @State private var requestingNotifications = false
+    @State private var reminders: ReminderState = .idle
+    @State private var recentDirect: [String: FamilyMember.Direct] = [:]
     @State private var resolving: Set<Int64> = []
     @State private var failedHandoffs: Set<Int64> = []
     @State private var resolvedHandoffs: Set<Int64> = []
@@ -198,10 +199,12 @@ struct FamilyAdminScreen: View {
                     Task { await toggleNotifications(connection) }
                 } label: {
                     Label(registeredToken.isEmpty ? String(localized: "开启留言提醒") : String(localized: "关闭留言提醒"), systemImage: "bell")
-                }.disabled(busy || requestingNotifications)
+                }.disabled(busy || reminders.busy)
+                .accessibilityIdentifier("toggle-reminders")
+                reminderFeedback
                 Button { Task { await disconnect(connection) } } label: {
                     Label("退出管理员连接", systemImage: "rectangle.portrait.and.arrow.right")
-                }.disabled(busy || requestingNotifications)
+                }.disabled(busy || reminders.busy)
             }
             .listRowBackground(FamilyDesign.surface)
         }
@@ -209,6 +212,17 @@ struct FamilyAdminScreen: View {
         .scrollContentBackground(.hidden)
         .scrollDismissesKeyboard(.interactively)
         .refreshable { await refresh(connection) }
+    }
+
+    @ViewBuilder private var reminderFeedback: some View {
+        switch reminders {
+        case .idle: EmptyView()
+        case .asking, .registering, .updating:
+            ProgressView("正在更新留言提醒…")
+        case .enabled: Label("留言提醒已开启", systemImage: "checkmark").foregroundStyle(FamilyDesign.success)
+        case .disabled: Text("留言提醒已关闭").foregroundStyle(FamilyDesign.muted)
+        case .failed(let message): Text(message).foregroundStyle(FamilyDesign.danger)
+        }
     }
 
     var body: some View {
@@ -220,7 +234,7 @@ struct FamilyAdminScreen: View {
             .navigationTitle("家人管理")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("选择身份", action: switchRole).font(.subheadline.weight(.medium)).disabled(busy)
+                    Button("选择身份", action: switchRole).font(.subheadline.weight(.medium)).disabled(busy || reminders.busy)
                 }
             }
             .navigationDestination(for: Destination.self) { destination in
@@ -229,8 +243,10 @@ struct FamilyAdminScreen: View {
                     handoffList
                 case .conversation(let conversation):
                     if let connection {
-                        FamilyConversationScreen(connection: connection, conversation: conversation)
-                            .id(conversation.id)
+                        FamilyConversationScreen(connection: connection, conversation: conversation) { parent, message in
+                            recentDirect[parent] = message
+                        }
+                        .id(conversation.id)
                     }
                 }
             }
@@ -252,14 +268,22 @@ struct FamilyAdminScreen: View {
                 }
             }
             .onReceive(notifications.$token) { token in
-                if let token, let connection, requestingNotifications || !registeredToken.isEmpty {
-                    Task { await updateNotificationToken(token, connection: connection) }
+                guard let token, let connection,
+                      reminders == .registering || (!reminders.busy && !registeredToken.isEmpty && registeredToken != token)
+                else { return }
+                reminders = .updating
+                Task { await updateNotificationToken(token, connection: connection) }
+            }
+            .onReceive(notifications.$registrationFailed) { failed in
+                if failed && (reminders == .registering || (!reminders.busy && !registeredToken.isEmpty)) {
+                    reminders = .failed(String(localized: "未能注册 iPhone 提醒，请稍后重试。"))
                 }
             }
-            .onChange(of: notifications.registrationFailed) { _, failed in
-                if failed {
-                    requestingNotifications = false
-                    error = String(localized: "未能注册 iPhone 提醒，请稍后重试。")
+            .task(id: reminders) {
+                guard reminders == .registering else { return }
+                do { try await Task.sleep(for: .seconds(20)) } catch { return }
+                if reminders == .registering {
+                    reminders = .failed(String(localized: "未能注册 iPhone 提醒，请稍后重试。"))
                 }
             }
             .task(id: scenePhase == .active ? connection?.url : nil) {
@@ -452,6 +476,11 @@ extension FamilyAdminScreen {
     }
 
     private func preview(for conversation: FamilyConversation) -> String {
+        if let parent = conversation.parent,
+           let text = conversation.directPreview(saved: overview?.members.first { $0.id == parent }?.lastDirect,
+                                                 recent: recentDirect[parent]) {
+            return String(localized: "我：\(text)")
+        }
         guard let last = conversation.messages.last else { return String(localized: "已配对，打个招呼吧") }
         if last.hasPhoto == true { return String(localized: "照片") }
         return last.sender == "user" ? last.text : String(localized: "AI 代答 · \(last.text)")
@@ -622,35 +651,49 @@ extension FamilyAdminScreen {
     }
 
     private func toggleNotifications(_ connection: FamilyConnection) async {
+        guard !reminders.busy else { return }
         do {
             if registeredToken.isEmpty {
+                reminders = .asking
                 let center = UNUserNotificationCenter.current()
                 guard try await center.requestAuthorization(options: [.alert, .sound]) else {
-                    error = String(localized: "可在 iPhone 设置中允许「在干嘛」发送提醒。")
+                    reminders = .failed(String(localized: "可在 iPhone 设置中允许「在干嘛」发送提醒。"))
                     return
                 }
-                requestingNotifications = true
+                guard self.connection?.token == connection.token else { return }
+                reminders = .registering
                 UIApplication.shared.registerForRemoteNotifications()
             } else {
+                reminders = .updating
                 try await setNotification(registeredToken, enabled: false, connection)
                 registeredToken = ""
                 UIApplication.shared.unregisterForRemoteNotifications()
+                reminders = .disabled
             }
         } catch {
-            self.error = String(localized: "无法更新留言提醒，请重试。")
+            reminders = .failed(String(localized: "无法更新留言提醒，请重试。"))
         }
     }
 
     private func updateNotificationToken(_ token: String, connection: FamilyConnection) async {
-        defer { requestingNotifications = false }
-        guard token != registeredToken else { return }
+        let previous = registeredToken
         do {
-            if !registeredToken.isEmpty { try await setNotification(registeredToken, enabled: false, connection) }
             try await setNotification(token, enabled: true, connection)
+            guard self.connection?.token == connection.token else { return }
+            if !previous.isEmpty && previous != token {
+                do {
+                    try await setNotification(previous, enabled: false, connection)
+                } catch {
+                    // Keep the previous registration authoritative if rotation failed.
+                    try? await setNotification(token, enabled: false, connection)
+                    throw error
+                }
+            }
+            guard self.connection?.token == connection.token else { return }
             registeredToken = token
-            error = nil
+            reminders = .enabled
         } catch {
-            self.error = String(localized: "提醒未连接到家庭服务，请重试。")
+            reminders = .failed(String(localized: "提醒未连接到家庭服务，请重试。"))
         }
     }
 
@@ -702,6 +745,8 @@ extension FamilyAdminScreen {
         registeredToken = ""
         UIApplication.shared.unregisterForRemoteNotifications()
         path = []
+        reminders = .idle
+        recentDirect = [:]
         notifications.pendingTap = nil
         self.connection = nil
         overview = nil

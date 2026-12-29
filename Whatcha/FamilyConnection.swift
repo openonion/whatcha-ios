@@ -7,6 +7,11 @@ struct FamilyMember: Decodable, Identifiable {
     let label: String
     let paired: Bool
     var pendingID: String?
+    struct Direct: Decodable {
+        let text: String
+        let at: Int64
+    }
+    var lastDirect: Direct?
 
     var pending: FamilyMember? {
         pendingID.map { FamilyMember(id: $0, label: label, paired: false) }
@@ -39,6 +44,12 @@ struct FamilyConversation: Decodable, Identifiable, Hashable {
     let label: String
     let messages: [Message]
     let parent: String?
+
+    func directPreview(saved: FamilyMember.Direct?, recent: FamilyMember.Direct?) -> String? {
+        guard let reply = [saved, recent].compactMap({ $0 }).max(by: { $0.at < $1.at }) else { return nil }
+        if let last = messages.last, (last.at ?? Int64.max) > reply.at { return nil }
+        return reply.text
+    }
 }
 
 struct FamilyOverview: Decodable {
@@ -69,6 +80,17 @@ struct FamilyOverview: Decodable {
         let id: Int64
         let parent: String
         let text: String
+    }
+}
+
+enum ReminderState: Equatable {
+    case idle, asking, registering, updating, enabled, disabled, failed(String)
+
+    var busy: Bool {
+        switch self {
+        case .asking, .registering, .updating: return true
+        default: return false
+        }
     }
 }
 

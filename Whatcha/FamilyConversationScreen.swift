@@ -5,6 +5,7 @@ import WhatchaCore
 struct FamilyConversationScreen: View {
     let connection: FamilyConnection
     let conversation: FamilyConversation
+    let onDirect: (String, FamilyMember.Direct) -> Void
     @State private var manual: [ChildMessage] = []
     @State private var hostMessages: [FamilyConversation.Message]?
     @State private var acknowledged: [DisplayMessage] = []
@@ -196,6 +197,7 @@ struct FamilyConversationScreen: View {
             }
             if !Task.isCancelled {
                 manual = received
+                if let last = received.last { onDirect(parent, .init(text: last.text, at: last.at)) }
             }
         } catch {
             if !Task.isCancelled { loadError = true }
@@ -229,6 +231,7 @@ struct FamilyConversationScreen: View {
                 acknowledged.append(DisplayMessage(id: receipt.id, sender: String(localized: "我"), text: outgoing.text,
                                                     at: Int64(Date().timeIntervalSince1970 * 1000)))
             }
+            onDirect(parent, .init(text: outgoing.text, at: Int64(Date().timeIntervalSince1970 * 1000)))
             try? FileManager.default.removeItem(at: path)
             draft = ""
             typing = false
