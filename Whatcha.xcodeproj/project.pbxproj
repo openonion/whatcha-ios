@@ -48,6 +48,8 @@
 		E935DADD21984E39A200D68B /* FamilyPushTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 693D802F307F42C9A2A344D2 /* FamilyPushTests.swift */; };
 		3546C4936855210BEE4FC377 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 75552047CEBDB5E06F906AA7 /* Assets.xcassets */; };
 		EE6286E268A08698D84F4152 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 63B01DEDDC78D05F79C76EA3 /* PrivacyInfo.xcprivacy */; };
+		61985225386E82AE10B881FA /* ../PRIVACY.md in Resources */ = {isa = PBXBuildFile; fileRef = B8A49A1D8B48533C4D4050B7 /* ../PRIVACY.md */; };
+		0053E25E2BC8DB0ACF9463E7 /* Fonts in Resources */ = {isa = PBXBuildFile; fileRef = FA49569990558FB8C2370943 /* Fonts */; };
 		EF6286E268A08698D84F4152 /* INSTALL.md in Resources */ = {isa = PBXBuildFile; fileRef = 64B01DEDDC78D05F79C76EA3 /* INSTALL.md */; };
 		4B0E9EDF4F524C94873F5623 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 0DB59C8CFBA849E9A747B9EC /* Localizable.strings */; };
 		3F4FC97892AC421D9A55BB87 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 6CFC74EB152A40D2A1F3C200 /* InfoPlist.strings */; };
@@ -130,6 +132,8 @@
 		693D802F307F42C9A2A344D2 /* FamilyPushTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FamilyPushTests.swift; sourceTree = "<group>"; };
 		75552047CEBDB5E06F906AA7 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		63B01DEDDC78D05F79C76EA3 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		B8A49A1D8B48533C4D4050B7 /* ../PRIVACY.md */ = {isa = PBXFileReference; lastKnownFileType = text; path = "../PRIVACY.md"; sourceTree = "<group>"; };
+		FA49569990558FB8C2370943 /* Fonts */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Fonts; sourceTree = "<group>"; };
 		64B01DEDDC78D05F79C76EA3 /* INSTALL.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = INSTALL.md; sourceTree = "<group>"; };
 		05E1DEAFFBB84A94B8D633F4 /* INSTALL.en.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = INSTALL.en.md; sourceTree = "<group>"; };
 		07990D8859AA4AA194E6F14F /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "en"; path = "en.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
@@ -278,6 +282,8 @@
 				7FEE3A0B9139D25E37692995 /* Resources */,
 				75552047CEBDB5E06F906AA7 /* Assets.xcassets */,
 				63B01DEDDC78D05F79C76EA3 /* PrivacyInfo.xcprivacy */,
+				B8A49A1D8B48533C4D4050B7 /* ../PRIVACY.md */,
+				FA49569990558FB8C2370943 /* Fonts */,
 				64B01DEDDC78D05F79C76EA3 /* INSTALL.md */,
 				0DB59C8CFBA849E9A747B9EC /* Localizable.strings */,
 				6CFC74EB152A40D2A1F3C200 /* InfoPlist.strings */,
@@ -467,6 +473,8 @@
 				C23FEDB1C48D3C5792FA396F /* avatar_parent.png in Resources */,
 				3546C4936855210BEE4FC377 /* Assets.xcassets in Resources */,
 				EE6286E268A08698D84F4152 /* PrivacyInfo.xcprivacy in Resources */,
+				61985225386E82AE10B881FA /* ../PRIVACY.md in Resources */,
+				0053E25E2BC8DB0ACF9463E7 /* Fonts in Resources */,
 				EF6286E268A08698D84F4152 /* INSTALL.md in Resources */,
 				4B0E9EDF4F524C94873F5623 /* Localizable.strings in Resources */,
 				3F4FC97892AC421D9A55BB87 /* InfoPlist.strings in Resources */,

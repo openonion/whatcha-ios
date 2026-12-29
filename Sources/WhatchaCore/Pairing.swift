@@ -111,16 +111,16 @@ public func pairingPasteHint(_ current: Pairing?, status: Status, text: String) 
     guard canPastePairing(current, status: status),
           pairingAfterPaste(current, status: status, text: text) == current else { return nil }
     if Pairing.parse(text) != nil && (current?.refused == true || status == .refused) {
-        return "这条口令用过了，请孩子重新发一条"
+        return "这条邀请用过了，请孩子重新发一条"
     }
-    if Pairing.parse(text) != nil { return "这条口令收到了，正在连接，请稍等" }
+    if Pairing.parse(text) != nil { return "这条邀请收到了，正在连接，请稍等" }
     if text.contains("管理口令：") {
-        return "这是孩子的管理邀请，请孩子在「邀请家人」里生成家人口令。"
+        return "这是孩子的管理邀请，请孩子在「邀请家人」里生成家人邀请。"
     }
     if text.contains("#WC1.") {
-        return "邀请不完整或混有多条口令，请只复制一条完整的家人邀请。"
+        return "邀请不完整或混有多条邀请，请只复制一条完整的家人邀请。"
     }
-    return "没找到口令。请复制孩子发来的整条邀请，再点「粘贴」。"
+    return "没找到邀请。请复制孩子发来的整条邀请，再点「粘贴」。"
 }
 
 public struct PairingStore {

@@ -5,15 +5,11 @@ import SwiftUI
 import UIKit
 import WhatchaCore
 
-private let chatBackground = Color(red: 237/255, green: 237/255, blue: 237/255)
-private let barBackground = Color(red: 247/255, green: 247/255, blue: 247/255)
-private let parentGreen = Color(red: 149/255, green: 236/255, blue: 105/255)
-private let wechatGreen = Color(red: 7/255, green: 193/255, blue: 96/255)
-let privacyPolicyURL = URL(string: "https://github.com/openonion/whatcha-ios/blob/main/PRIVACY.md")!
-
 struct ChatScreen: View {
     @ObservedObject var model: ChatModel
     let switchRole: () -> Void
+    @State private var invitation: String?
+    @State private var privacy = false
     @State private var draft = ""
     @StateObject private var media = ChatMedia()
     @State private var selection: PhotosPickerItem?
@@ -26,24 +22,22 @@ struct ChatScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var typeSize
     private var largeText: Bool { typeSize.isAccessibilitySize }
-    @ScaledMetric private var bodySize: CGFloat = 24
+    @ScaledMetric private var bodySize: CGFloat = 16
 
     var body: some View {
         VStack(spacing: 0) {
             if model.needsPairing { unpaired } else { chat }
         }
-        .font(.system(size: bodySize))
-        .foregroundStyle(Color(red: 17/255, green: 17/255, blue: 17/255))
-        .background(chatBackground.ignoresSafeArea())
-        .confirmationDialog("重新配对", isPresented: $confirmPairingChange, titleVisibility: .visible) {
-            Button("重新配对", role: .destructive) {
+        .font(FamilyDesign.body)
+        .foregroundStyle(FamilyDesign.text)
+        .background(FamilyDesign.paper.ignoresSafeArea())
+        .sheet(isPresented: $privacy) { FamilyPolicy() }
+        .sheet(isPresented: $confirmPairingChange) {
+            FamilyHold(name: model.displayName, consequence: String(localized: "请孩子发来新邀请。新配对成功后，这部手机上的旧聊天会被替换。")) {
                 draft = ""
                 media.cancelRecording()
                 model.beginPairingReplacement()
             }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("请孩子发来新口令。新配对成功后，这部手机上的旧聊天会被替换。")
         }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active {
@@ -102,7 +96,7 @@ struct ChatScreen: View {
 
     private var unpaired: some View {
         VStack(spacing: 0) {
-            if model.status == .refused { statusStrip(String(localized: "口令过期或用过了，\n请孩子重新发一条")) }
+            if model.status == .refused { statusStrip(String(localized: "邀请过期或用过了，\n请孩子重新发一条")) }
             if model.status == .offline, let trouble = statusText(model.status) { statusStrip(NSLocalizedString(trouble, comment: "")) }
             pairingPrompt
         }
@@ -111,14 +105,29 @@ struct ChatScreen: View {
     private var pairingPrompt: some View {
         GeometryReader { geometry in
             ScrollView {
-                VStack(spacing: 28) {
+                VStack(alignment: .leading, spacing: 20) {
                     Text(String(localized: "复制孩子发来的整条邀请，\n再点下方「粘贴」"))
-                        .font(.system(size: bodySize, weight: .medium))
+                        .font(FamilyDesign.title)
                         .lineSpacing(8)
-                        .multilineTextAlignment(.center)
+                        .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
-                    FamilyPasteControl(identifier: "pairing-paste", onPaste: model.paste, onFailure: model.needsClipboardRetry)
-                        .frame(width: 240, height: max(72, bodySize * 3))
+                    FamilyPasteControl(identifier: "pairing-paste", onPaste: { value in
+                        if Pairing.parse(value) != nil, Pairing.childName(in: value) != nil {
+                            invitation = value
+                        } else {
+                            invitation = nil
+                            model.paste(value)
+                        }
+                    }, onFailure: model.needsClipboardRetry)
+                        .frame(maxWidth: largeText ? .infinity : 240)
+                        .frame(minHeight: max(60, bodySize * 1.8))
+                    if let invitation, let name = Pairing.childName(in: invitation) {
+                        Text(name).font(FamilyDesign.title)
+                        Button("连接") {
+                            self.invitation = nil
+                            model.paste(invitation)
+                        }.buttonStyle(FamilyAction(.confirm)).accessibilityIdentifier("connect-invitation")
+                    }
                     if model.status == .connecting {
                         ProgressView("正在连接家人…")
                             .font(.callout)
@@ -130,13 +139,13 @@ struct ChatScreen: View {
                         Text(error)
                             .foregroundStyle(FamilyDesign.danger)
                             .font(.title3)
-                            .multilineTextAlignment(.center)
+                            .multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if model.replacingPairing { Button("返回原来的聊天") { model.cancelPairingReplacement() } }
-                    HStack(spacing: 24) {
+                    VStack(alignment: .leading, spacing: 12) {
                         Button("选择身份", action: switchRole)
-                        Link("隐私政策", destination: privacyPolicyURL)
+                        Button("隐私政策") { privacy = true }
                     }
                     .font(.body)
                     .frame(minHeight: 48)
@@ -150,17 +159,25 @@ struct ChatScreen: View {
 
     private var chat: some View {
         VStack(spacing: 0) {
-            Text(model.header)
-                .lineLimit(largeText ? 1 : nil)
-                .accessibilityIdentifier("chat-title")
-                .font(.system(size: bodySize, weight: .medium))
+            VStack(spacing: 2) {
+                Text(largeText ? model.displayName : model.header)
+                    .font(FamilyDesign.title)
+                    .accessibilityIdentifier("chat-title")
+                if largeText && model.status == .connecting {
+                    Text("正在连接…").font(.caption).foregroundStyle(FamilyDesign.muted)
+                        .accessibilityIdentifier("chat-connecting")
+                }
+            }
+                .lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
+                .layoutPriority(1)
                 .frame(maxWidth: .infinity, minHeight: 60)
-                .padding(.horizontal, 60)
+                .padding(.leading, 16).padding(.trailing, 60)
                 .padding(.vertical, 4)
                 .accessibilityAddTraits(.isHeader)
                 .overlay(alignment: .trailing) {
                     Menu {
-                        Link("隐私政策", destination: privacyPolicyURL)
+                        Button("隐私政策") { privacy = true }
                         Button("重新配对") { confirmPairingChange = true }
                         Button("选择身份", action: switchRole)
                     } label: {
@@ -184,7 +201,7 @@ struct ChatScreen: View {
     @ViewBuilder private var notices: some View {
         if let trouble = statusText(model.status) { statusStrip(NSLocalizedString(trouble, comment: "")) }
         if model.status == .online && model.childMessagesOrigin == nil {
-            Text("这条口令只能收到 AI 代答。要收本人回复，请孩子发完整的新邀请。")
+            Text("这条邀请只能收到 AI 代答。要收本人回复，请孩子发完整的新邀请。")
                 .font(.callout).padding(8)
         } else if model.status == .online && model.directRepliesDelayed {
             statusStrip(String(localized: "本人回复暂时收不到，正在自动重试。")).font(.callout)
@@ -198,29 +215,29 @@ struct ChatScreen: View {
 
     private func statusStrip(_ text: String) -> some View {
         HStack(spacing: 12) {
-            RedBang()
             Text(text).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity, minHeight: 60)
-        .background(Color(red: 253/255, green: 236/255, blue: 236/255))
+        .foregroundStyle(FamilyDesign.danger)
+        .background(FamilyDesign.dangerSoft)
     }
 
     private var emptyChat: some View {
-        VStack(spacing: 12) {
+        VStack(alignment: .leading, spacing: 12) {
             Text(showsComposer(model.status) ? String(localized: "想知道孩子在干嘛，\n就在下面问\(model.displayName)，\n打字就行") : String(localized: "还没连上，\n请让孩子帮忙看看"))
             if model.status == .online {
-                Text("AI 可以先代答。收到代答不代表本人已读。")
+                Text("AI 服务可用时可能先代答，代答不代表本人已读。")
                     .font(.callout)
             }
         }
         .foregroundStyle(.secondary)
-        .multilineTextAlignment(.center)
+        .multilineTextAlignment(.leading)
         .lineSpacing(8)
-        .padding(.horizontal, 40)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     private var conversation: some View {
@@ -281,19 +298,20 @@ struct ChatScreen: View {
         VStack(spacing: 0) {
             Divider()
             if !largeText, let error = media.error {
-                Text(error).font(.footnote).foregroundStyle(.red).padding(.horizontal, 12)
+                Text(error).font(.footnote).foregroundStyle(FamilyDesign.danger).padding(.horizontal, 12)
             }
-            HStack(spacing: 20) {
+            if selection != nil { ProgressView("选一张照片发给家人") }
+            HStack(spacing: 12) {
                 if media.recording {
                     Button { media.cancelRecording() } label: {
-                        Label("取消录音", systemImage: "xmark")
+                        Label("取消录音", image: "LuX")
                     }
                     Button {
                         if let attachment = media.finishRecording() { sendAttachment(attachment) }
-                    } label: { Label("发送语音", systemImage: "paperplane.fill") }
+                    } label: { Label("发送语音", image: "LuSend") }
                 } else {
                     Button { Task { await media.startRecording() } } label: {
-                        Label(media.startingRecording ? String(localized: "正在开始录音") : String(localized: "录音"), systemImage: "mic")
+                        Label(media.startingRecording ? String(localized: "正在开始录音") : String(localized: "录音"), image: "LuMic")
                     }
                     .accessibilityIdentifier("record-message")
                     .disabled(media.startingRecording)
@@ -303,34 +321,35 @@ struct ChatScreen: View {
                 }
                 Spacer()
             }
-            .modifier(ChatMediaLabels(compact: largeText))
+            .labelStyle(.iconOnly).buttonStyle(AccessibleMediaButton())
             .font(.body)
             .padding(.horizontal, 12)
             .frame(minHeight: 44)
             HStack(alignment: .bottom, spacing: 8) {
                 TextField("写消息", text: $draft, axis: .vertical)
-                    .lineLimit(1...(largeText ? 1 : 4))
+                    .lineLimit(1...(largeText ? 2 : 4))
                     .padding(.horizontal, 12)
                     .padding(.vertical, largeText ? 4 : 13)
                     .frame(minHeight: 60)
-                    .background(.white, in: RoundedRectangle(cornerRadius: 6))
+                    .background(FamilyDesign.surface, in: RoundedRectangle(cornerRadius: 14))
                     .focused($typing)
                     .accessibilityLabel("消息")
                     .accessibilityIdentifier("parent-draft")
-                    .tint(wechatGreen)
+                    .tint(FamilyDesign.text)
                 if !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Button {
+                        typing = false
                         model.send(draft)
                         draft = ""
                     } label: {
                         Group {
-                            if largeText { Image(systemName: "arrow.up").font(.system(size: 24, weight: .bold)) }
+                            if largeText { Image("LuArrowUp").font(.system(size: 24, weight: .bold)) }
                             else { Text("发送") }
                         }
                             .accessibilityLabel("发送")
-                            .foregroundStyle(Color.black)
-                            .frame(minWidth: largeText ? 52 : 88, minHeight: 60)
-                            .background(wechatGreen, in: RoundedRectangle(cornerRadius: 6))
+                            .foregroundStyle(FamilyDesign.primaryLabel)
+                            .frame(minWidth: largeText ? 52 : 88, minHeight: 48)
+                            .background(FamilyDesign.text, in: Capsule())
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("send-message")
@@ -339,37 +358,24 @@ struct ChatScreen: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
         }
-        .background(barBackground)
+        .background(FamilyDesign.well)
     }
 
     private func sendAttachment(_ attachment: ChatAttachment) {
+        typing = false
         model.send(attachment.prompt, attachment: attachment)
     }
 }
 
-private struct ChatMediaLabels: ViewModifier {
-    let compact: Bool
-
-    func body(content: Content) -> some View {
-        if compact {
-            content.labelStyle(.iconOnly).font(.system(size: 24))
-                .buttonStyle(AccessibleMediaButton())
-        } else {
-            content.labelStyle(.titleAndIcon)
-        }
-    }
-}
-
-private struct AccessibleMediaButton: ButtonStyle {
+struct AccessibleMediaButton: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.frame(minWidth: 48, minHeight: 48)
-            .contentShape(Rectangle()).opacity(configuration.isPressed ? 0.6 : 1)
+            .background(FamilyDesign.surface, in: Circle()).opacity(configuration.isPressed ? 0.6 : 1)
     }
 }
 
 struct FamilyPasteControl: UIViewRepresentable {
     let identifier: String
-    var management = false
     var onPaste: (String) -> Void
     var onFailure: () -> Void
 
@@ -379,8 +385,8 @@ struct FamilyPasteControl: UIViewRepresentable {
         let configuration = UIPasteControl.Configuration()
         configuration.displayMode = .labelOnly
         configuration.cornerStyle = .capsule
-        configuration.baseBackgroundColor = management ? UIColor(FamilyDesign.text) : UIColor(FamilyDesign.success)
-        configuration.baseForegroundColor = management ? UIColor(FamilyDesign.primaryLabel) : .white
+        configuration.baseBackgroundColor = UIColor(FamilyDesign.text)
+        configuration.baseForegroundColor = UIColor(FamilyDesign.primaryLabel)
         let control = UIPasteControl(configuration: configuration)
         control.target = context.coordinator
         control.accessibilityIdentifier = identifier
@@ -393,7 +399,12 @@ struct FamilyPasteControl: UIViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: UIPasteControl, context: Context) -> CGSize? {
-        proposal.replacingUnspecifiedDimensions(by: CGSize(width: 240, height: 72))
+        // Keep the system paste action and allow its localized label to grow with Larger Text.
+        let intrinsic = uiView.intrinsicContentSize
+        let width = proposal.width ?? 240
+        let height = proposal.height ?? 0
+        return CGSize(width: width.isFinite ? width : max(240, intrinsic.width),
+                      height: max(48, intrinsic.height, height.isFinite ? height : 0))
     }
 
     final class Recipient: UIResponder {
@@ -430,7 +441,7 @@ private struct MessageRow: View {
     let play: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
     private var largeText: Bool { typeSize.isAccessibilitySize }
-    @ScaledMetric private var bodySize: CGFloat = 24
+    @ScaledMetric private var bodySize: CGFloat = 16
 
     var body: some View {
         VStack(spacing: 8) {
@@ -439,31 +450,31 @@ private struct MessageRow: View {
                     .font(.body.weight(.medium))
                     .foregroundStyle(line.childSequence == nil ? FamilyDesign.muted : FamilyDesign.success)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.leading, largeText ? 12 : 82)
+                    .padding(.leading, largeText ? 12 : 60)
                     .accessibilityHidden(true)
             }
             HStack(alignment: .top, spacing: 0) {
                 if line.fromParent { Spacer(minLength: 0) }
-                if !largeText && !line.fromParent { avatar; tail }
+                if !largeText && !line.fromParent { avatar.padding(.trailing, 8) }
                 HStack(spacing: 0) {
-                    if !largeText && line.fromParent { deliveryMark }
                     bubble
                         .lineSpacing(bodySize / 6)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 12)
                         .fixedSize(horizontal: false, vertical: true)
-                        .background(bubbleColor, in: RoundedRectangle(cornerRadius: 6))
+                        .foregroundStyle(line.fromParent ? FamilyDesign.primaryLabel : FamilyDesign.text)
+                        .background(bubbleColor, in: RoundedRectangle(cornerRadius: 14))
                         .accessibilityLabel(String(localized: "\(sender)：\(line.text)"))
                         .accessibilityIdentifier(line.fromParent ? "parent-message" : (line.childSequence == nil ? "ai-reply" : "child-reply"))
                 }
                 .frame(maxWidth: largeText ? .infinity : (line.fromParent ? 330 : 270),
                        alignment: line.fromParent ? .trailing : .leading)
                 .layoutPriority(largeText ? 1 : -1)
-                if !largeText && line.fromParent { tail; avatar }
+                if !largeText && line.fromParent { avatar.padding(.leading, 8) }
                 if !line.fromParent { Spacer(minLength: 0) }
             }
             .padding(.horizontal, 12)
-            if largeText && line.fromParent && line.delivery != .done {
+            if line.fromParent && line.delivery != .done {
                 deliveryMark.frame(maxWidth: .infinity, alignment: .trailing).padding(.horizontal, 12)
             }
             if line.delivery == .failed {
@@ -471,9 +482,13 @@ private struct MessageRow: View {
                      ? String(localized: "AI 服务余额不足，暂时无法代答。请联系孩子检查余额，或等孩子本人回复。")
                      : NSLocalizedString(agentFailed, comment: ""))
                     .font(.system(size: bodySize * 0.75))
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 40)
+                    .foregroundStyle(FamilyDesign.danger)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(12).background(FamilyDesign.dangerSoft, in: RoundedRectangle(cornerRadius: 14))
+                    .padding(.horizontal, 12)
+                if line.failure != .insufficientCredits {
+                    Button("重试", action: retry).frame(minHeight: 44)
+                }
             }
         }
     }
@@ -501,8 +516,8 @@ private struct MessageRow: View {
     }
 
     private var bubbleColor: Color {
-        if line.fromParent { return parentGreen }
-        return .white
+        if line.fromParent { return FamilyDesign.text }
+        return FamilyDesign.surface
     }
 
     private var avatar: some View {
@@ -513,40 +528,23 @@ private struct MessageRow: View {
                 Text(String(agentName.prefix(1)))
                     .font(.system(size: bodySize, weight: .semibold))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(.white)
+                    .background(FamilyDesign.surface)
             }
         }
-        .frame(width: 60, height: 60)
-        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .frame(width: 40, height: 40)
+        .clipShape(Circle())
         .accessibilityHidden(true)
     }
 
-    private var tail: some View {
-        BubbleTail(pointsLeft: !line.fromParent)
-            .fill(bubbleColor)
-            .frame(width: 8, height: 16)
-            .padding(.top, 22)
-            .padding(line.fromParent ? .trailing : .leading, 4)
-    }
-
-    private var deliveryMark: some View {
-        Group {
-            if line.delivery == .failed {
-                Button(action: retry) { RedBang().frame(width: 60, height: 60) }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("没收到回复，点一下再试")
-            } else {
-                ZStack {
-                    if line.delivery == .queued || line.delivery == .sent {
-                        VStack(spacing: 3) {
-                            ProgressView().tint(.secondary).accessibilityHidden(true)
-                            Text(line.delivery == .queued ? String(localized: "待发送") : String(localized: "等回复"))
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
-                .frame(width: largeText ? nil : 60, height: largeText ? nil : 60)
+    @ViewBuilder private var deliveryMark: some View {
+        if line.delivery == .queued || line.delivery == .sent {
+            HStack {
+                ProgressView().accessibilityHidden(true)
+                Text(line.delivery == .queued ? String(localized: "待发送") : String(localized: "等回复"))
+                    .font(.caption).lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+                    .layoutPriority(1)
+                    .foregroundStyle(FamilyDesign.muted)
+                    .accessibilityIdentifier("parent-delivery")
             }
         }
     }
@@ -709,29 +707,6 @@ private final class ChatMedia: ObservableObject {
             return nil
         }
         return jpeg
-    }
-}
-
-private struct RedBang: View {
-    @ScaledMetric private var size: CGFloat = 24
-    var body: some View {
-        Text("!").font(.system(size: size * 0.75, weight: .bold))
-            .foregroundStyle(.white)
-            .frame(width: size, height: size)
-            .background(Color(red: 250/255, green: 81/255, blue: 81/255), in: Circle())
-            .accessibilityHidden(true)
-    }
-}
-
-private struct BubbleTail: Shape {
-    let pointsLeft: Bool
-    func path(in rect: CGRect) -> Path {
-        Path { path in
-            path.move(to: CGPoint(x: pointsLeft ? rect.maxX : 0, y: 0))
-            path.addLine(to: CGPoint(x: pointsLeft ? 0 : rect.maxX, y: rect.midY))
-            path.addLine(to: CGPoint(x: pointsLeft ? rect.maxX : 0, y: rect.maxY))
-            path.closeSubpath()
-        }
     }
 }
 

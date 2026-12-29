@@ -7,7 +7,7 @@ final class LaunchTests: XCTestCase {
         app.launchArguments = ["-uitest-role-picker", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         XCTAssertTrue(app.buttons["I’m a parent"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["I’m a child · Manage family"].exists)
+        XCTAssertTrue(app.buttons["I’m a child"].exists)
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "Privacy policy").firstMatch.exists)
     }
 
@@ -39,7 +39,7 @@ final class LaunchTests: XCTestCase {
         app.launchArguments = ["-AppleLanguages", "(en)", "-uitest-role-picker"]
         app.launchEnvironment["WHATCHA_TEST_CHILD_CONNECTION"] = "test-\(UUID().uuidString)"
         app.launch()
-        app.buttons["I’m a child · Manage family"].tap()
+        app.buttons["I’m a child"].tap()
         let setup = app.buttons["family-setup-paste"]
         XCTAssertTrue(setup.waitForExistence(timeout: 5))
         UIPasteboard.general.string = "在干嘛 · 管理邀请\n家庭服务：\(origin)\n管理口令：\(token)"
@@ -83,7 +83,7 @@ final class LaunchTests: XCTestCase {
         app.launch()
         let invitation = generate ? nil : env["WHATCHA_TEST_PARENT_INVITE"]
         if generate {
-            app.buttons["I’m a child · Manage family"].tap()
+            app.buttons["I’m a child"].tap()
             paste("家庭服务：\(origin)\n管理口令：\(token)", into: app.buttons["family-setup-paste"])
             let add = app.buttons["Add family member"]
             if add.waitForExistence(timeout: 3) { add.tap() }
@@ -91,7 +91,7 @@ final class LaunchTests: XCTestCase {
             XCTAssertTrue(label.waitForExistence(timeout: 10))
             label.tap()
             label.typeText("Sprint Parent")
-            app.buttons["Create pairing code"].tap()
+            app.buttons["Create invitation"].tap()
             let copy = app.buttons["copy-family-invite"]
             XCTAssertTrue(copy.waitForExistence(timeout: 10))
             copy.tap()
@@ -116,7 +116,7 @@ final class LaunchTests: XCTestCase {
 
         app.buttons["About"].tap()
         app.buttons["Choose role"].tap()
-        app.buttons["I’m a child · Manage family"].tap()
+        app.buttons["I’m a child"].tap()
         if !generate {
             paste("家庭服务：\(origin)\n管理口令：\(token)", into: app.buttons["family-setup-paste"])
         }
@@ -156,7 +156,7 @@ final class LaunchTests: XCTestCase {
         app.buttons["Pair again"].tap()
         app.buttons["Pair again"].tap()
         paste(invitation, into: app.buttons["pairing-paste"])
-        XCTAssertTrue(app.staticTexts["This code expired or was already used.\nAsk your child for a new one."].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["This invitation expired or was already used.\nAsk your child for a new one."].waitForExistence(timeout: 20))
         app.buttons["Return to previous chat"].tap()
         XCTAssertTrue(direct.waitForExistence(timeout: 15))
         app.terminate()
@@ -182,6 +182,10 @@ final class LaunchTests: XCTestCase {
         let enabled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in button.isEnabled }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 7), .completed)
         button.tap()
+        if button.identifier == "pairing-paste" {
+            let connect = XCUIApplication().buttons["connect-invitation"]
+            if connect.waitForExistence(timeout: 3) { connect.tap() }
+        }
     }
 
     func testFirstLaunchMakesParentEntryProminentAndChildEntryReachable() {
@@ -189,14 +193,14 @@ final class LaunchTests: XCTestCase {
         app.launchArguments = ["-AppleLanguages", "(en)", "-uitest-role-picker"]
         app.launch()
         let parent = app.buttons["I’m a parent"]
-        let child = app.buttons["I’m a child · Manage family"]
+        let child = app.buttons["I’m a child"]
         XCTAssertTrue(parent.waitForExistence(timeout: 5))
         XCTAssertTrue(child.isHittable)
         XCTAssertGreaterThan(parent.frame.width, child.frame.width)
         XCTAssertGreaterThanOrEqual(child.frame.height, 44)
         keepScreenshot(app, named: "family-role-picker")
         child.tap()
-        XCTAssertTrue(app.navigationBars["Manage family"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Family"].waitForExistence(timeout: 5))
         let copy = app.buttons["copy-install-prompt"]
         XCTAssertTrue(copy.isHittable)
         keepScreenshot(app, named: "install-start")
@@ -266,6 +270,8 @@ final class LaunchTests: XCTestCase {
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let allowPaste = springboard.buttons["Allow Paste"]
         if allowPaste.waitForExistence(timeout: 3) { allowPaste.tap() }
+        let connect = app.buttons["connect-invitation"]
+        if connect.waitForExistence(timeout: 3) { connect.tap() }
         let composer = app.descendants(matching: .any).matching(identifier: "parent-draft").firstMatch
         XCTAssertTrue(composer.waitForExistence(timeout: 30))
         composer.tap()
@@ -318,7 +324,7 @@ final class LaunchTests: XCTestCase {
                 app.terminate()
                 app.launch()
             }
-            XCTAssertFalse(app.staticTexts["No code found. Copy the entire invitation from your child and tap Paste."].exists)
+            XCTAssertFalse(app.staticTexts["No invitation found. Copy the entire invitation from your child and tap Paste."].exists)
             pasteFreshText(in: app, at: CGVector(dx: point.0, dy: point.1))
         }
         let invalidPaste = XCTAttachment(screenshot: app.screenshot())
@@ -339,7 +345,7 @@ final class LaunchTests: XCTestCase {
         let permission = XCTNSPredicateExpectation(
             predicate: NSPredicate { _, _ in springboard.alerts.count + app.alerts.count > 0 }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [permission], timeout: 3), .timedOut)
-        XCTAssertTrue(app.staticTexts["No code found. Copy the entire invitation from your child and tap Paste."].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["No invitation found. Copy the entire invitation from your child and tap Paste."].waitForExistence(timeout: 5))
         XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "parent-draft").firstMatch.exists)
         print("pairing-paste alerts: \(springboard.alerts.count + app.alerts.count)")
     }
@@ -348,7 +354,7 @@ final class LaunchTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(en)", "-uitest-role-picker"]
         app.launch()
-        app.buttons["I’m a child · Manage family"].tap()
+        app.buttons["I’m a child"].tap()
         let copy = app.buttons["copy-install-prompt"]
         XCTAssertTrue(copy.waitForExistence(timeout: 5))
         copy.tap()
@@ -371,7 +377,7 @@ final class LaunchTests: XCTestCase {
         app.launchEnvironment["WHATCHA_TEST_CHILD_CONNECTION"] = "test-\(testID)"
         app.launch()
         if env["WHATCHA_TEST_GENERATE_INVITE"] == "1" {
-            app.buttons["I’m a child · Manage family"].tap()
+            app.buttons["I’m a child"].tap()
             paste("家庭服务：\(origin)\n管理口令：\(token)", into: app.buttons["family-setup-paste"])
             let add = app.buttons["Add family member"]
             if add.waitForExistence(timeout: 3) { add.tap() }
@@ -379,7 +385,7 @@ final class LaunchTests: XCTestCase {
             XCTAssertTrue(label.waitForExistence(timeout: 10))
             label.tap()
             label.typeText("Record Parent")
-            app.buttons["Create pairing code"].tap()
+            app.buttons["Create invitation"].tap()
             let copy = app.buttons["copy-family-invite"]
             XCTAssertTrue(copy.waitForExistence(timeout: 10))
             copy.tap()
@@ -426,15 +432,68 @@ final class LaunchTests: XCTestCase {
 }
 
 extension LaunchTests {
+    func testParentSetupAtLargestDynamicType() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uitest-role-picker", "-AppleLanguages", "(en)",
+                               "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launchEnvironment["WHATCHA_TEST_CHAT_STORE"] = UUID().uuidString
+        app.launch()
+        let child = app.buttons["I’m a child"]
+        XCTAssertTrue(child.waitForExistence(timeout: 5))
+        if !child.isHittable { app.swipeUp() }
+        XCTAssertTrue(child.isHittable)
+        let parent = app.buttons["I’m a parent"]
+        XCTAssertEqual(child.frame.width, parent.frame.width, accuracy: 1)
+        keepScreenshot(app, named: "roles-largest-text")
+        if !parent.isHittable { app.swipeDown() }
+        parent.tap()
+        let paste = app.buttons["pairing-paste"]
+        XCTAssertTrue(paste.waitForExistence(timeout: 5))
+        if !app.frame.contains(paste.frame) { app.swipeUp() }
+        XCTAssertTrue(app.frame.contains(paste.frame))
+        XCTAssertGreaterThanOrEqual(paste.frame.height, 60)
+        keepScreenshot(app, named: "paste-largest-text")
+    }
+
+    func testReconnectingAtLargestDynamicType() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uitest-role-picker", "-uitest-large-chat", "-uitest-reconnecting",
+                               "-AppleLanguages", "(en)", "-UIPreferredContentSizeCategoryName",
+                               "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launchEnvironment["WHATCHA_TEST_CHAT_STORE"] = UUID().uuidString
+        app.launch()
+        let parent = app.buttons["I’m a parent"]
+        XCTAssertTrue(parent.waitForExistence(timeout: 5))
+        if !parent.isHittable { app.swipeUp() }
+        parent.tap()
+        let queued = app.staticTexts["parent-delivery"]
+        XCTAssertTrue(queued.waitForExistence(timeout: 5))
+        let title = app.staticTexts["chat-title"]
+        let connecting = app.staticTexts["chat-connecting"]
+        XCTAssertEqual(title.label, "Alex")
+        XCTAssertEqual(connecting.label, "Connecting…")
+        XCTAssertEqual(queued.label, "Queued")
+        XCTAssertLessThanOrEqual(title.frame.maxY, connecting.frame.minY)
+        XCTAssertLessThanOrEqual(connecting.frame.maxY, queued.frame.minY)
+        XCTAssertLessThanOrEqual(queued.frame.maxY, app.buttons["record-message"].frame.minY)
+        keepScreenshot(app, named: "connecting-largest-text")
+    }
+
     func testParentChatAtLargestDynamicType() {
         let app = XCUIApplication()
         app.launchArguments = ["-uitest-role-picker", "-uitest-large-chat", "-AppleLanguages", "(en)",
                                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launchEnvironment["WHATCHA_TEST_CHAT_STORE"] = UUID().uuidString
         app.launch()
-        app.buttons["I’m a parent"].tap()
+        let parent = app.buttons["I’m a parent"]
+        XCTAssertTrue(parent.waitForExistence(timeout: 5))
+        if !parent.isHittable { app.swipeUp() }
+        parent.tap()
         let field = app.descendants(matching: .any)["parent-draft"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["pairing-paste"].exists)
+        XCTAssertEqual(app.staticTexts["chat-title"].label, "Alex")
+        keepScreenshot(app, named: "parent-empty-draft-largest-text")
         let reply = app.descendants(matching: .any)["ai-reply"]
         XCTAssertTrue(reply.waitForExistence(timeout: 5))
         let record = app.buttons["record-message"]

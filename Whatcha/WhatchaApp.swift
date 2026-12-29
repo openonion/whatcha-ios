@@ -38,7 +38,8 @@ struct WhatchaApp: App {
                 }
             }
             .environmentObject(notifications)
-            .preferredColorScheme(role == "parent" || previewParent ? .light : nil)
+            .font(FamilyDesign.body)
+            .tint(FamilyDesign.text)
         }
     }
 }
