@@ -114,3 +114,24 @@ extension ReleaseTests {
         XCTAssertFalse(ReminderState.disabled.busy)
     }
 }
+
+extension ReleaseTests {
+    func testOfflinePhotoUsesOriginalSessionAndPromptRevision() throws {
+        let data = Data("""
+        {"members":[],"conversations":[
+          {"id":"new","parent":"p","label":"Mom","messages":[]},
+          {"id":"old","parent":"p","label":"Mom","messages":[
+            {"id":"current-prompt","sender":"user","text":"[照片]","hasPhoto":true,"mediaID":"revision"}
+          ]}
+        ]}
+        """.utf8)
+        let thread = try XCTUnwrap(JSONDecoder().decode(FamilyOverview.self, from: data).threads.first)
+        let photo = try XCTUnwrap(thread.messages.first)
+        XCTAssertEqual(photo.hasPhoto, true)
+        XCTAssertEqual(photo.mediaQuery(in: thread.id), [
+            URLQueryItem(name: "session", value: "old"),
+            URLQueryItem(name: "id", value: "current-prompt"),
+            URLQueryItem(name: "mediaID", value: "revision")
+        ])
+    }
+}

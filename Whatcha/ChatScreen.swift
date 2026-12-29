@@ -173,7 +173,7 @@ struct ChatScreen: View {
                         Button("重新配对") { confirmPairingChange = true }
                         Button("选择身份", action: switchRole)
                     } label: {
-                        Image(systemName: "info.circle")
+                        Image("LuEllipsis")
                             .font(.body)
                             .frame(width: 60, height: 60)
                     }
@@ -308,7 +308,7 @@ struct ChatScreen: View {
                     .accessibilityIdentifier("record-message")
                     .disabled(media.startingRecording)
                     PhotosPicker(selection: $selection, matching: .images) {
-                        Label("照片", systemImage: "photo")
+                        Label("照片", image: "FamilyPicture")
                     }
                 }
                 Spacer()
@@ -339,9 +339,9 @@ struct ChatScreen: View {
                             else { Text("发送") }
                         }
                             .accessibilityLabel("发送")
-                            .foregroundStyle(FamilyDesign.primaryLabel)
+                            .foregroundStyle(FamilyDesign.ink)
                             .frame(minWidth: largeText ? 52 : 88, minHeight: 48)
-                            .background(FamilyDesign.text, in: Capsule())
+                            .background(FamilyDesign.green, in: Capsule())
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("send-message")
@@ -361,8 +361,10 @@ struct ChatScreen: View {
 
 struct AccessibleMediaButton: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.frame(minWidth: 48, minHeight: 48)
-            .background(FamilyDesign.surface, in: Circle()).opacity(configuration.isPressed ? 0.6 : 1)
+        configuration.label.frame(minWidth: 36, minHeight: 36)
+            .background(FamilyDesign.surface, in: Capsule())
+            .frame(minWidth: 48, minHeight: 48).contentShape(Rectangle())
+            .opacity(configuration.isPressed ? 0.6 : 1)
     }
 }
 
@@ -445,11 +447,11 @@ private struct MessageRow: View {
                 if !largeText && !line.fromParent { avatar.padding(.trailing, 8) }
                 HStack(spacing: 0) {
                     bubble
-                        .lineSpacing(bodySize / 6)
+                        .modifier(FamilyMessageType())
                         .padding(.horizontal, 14)
                         .padding(.vertical, 12)
                         .fixedSize(horizontal: false, vertical: true)
-                        .foregroundStyle(line.fromParent ? FamilyDesign.primaryLabel : FamilyDesign.text)
+                        .foregroundStyle(line.fromParent ? FamilyDesign.ink : FamilyDesign.text)
                         .background(bubbleColor, in: RoundedRectangle(cornerRadius: 14))
                         .accessibilityLabel(String(localized: "\(sender)：\(line.text)"))
                         .accessibilityIdentifier(line.fromParent ? "parent-message" : (line.childSequence == nil ? "ai-reply" : "child-reply"))
@@ -487,7 +489,7 @@ private struct MessageRow: View {
             }
             .buttonStyle(.plain).accessibilityHint("查看照片")
         } else if case .voice(_, let seconds) = line.attachment {
-            Button(action: play) { Label(String(localized: "\(seconds) 秒"), systemImage: "waveform") }
+            Button(action: play) { Label(String(localized: "\(seconds) 秒"), image: "LuPlay") }
                 .buttonStyle(.plain).accessibilityHint("播放或停止语音")
         } else if !line.fromParent {
             Button(action: play) { Text(line.text).multilineTextAlignment(.leading) }
@@ -503,7 +505,7 @@ private struct MessageRow: View {
     }
 
     private var bubbleColor: Color {
-        if line.fromParent { return FamilyDesign.text }
+        if line.fromParent { return FamilyDesign.green }
         return FamilyDesign.surface
     }
 

@@ -85,7 +85,7 @@ final class LaunchTests: XCTestCase {
         if generate {
             app.buttons["I’m a child"].tap()
             paste("家庭服务：\(origin)\n管理口令：\(token)", into: app.buttons["family-setup-paste"])
-            let add = app.buttons["Add family member"]
+            let add = app.buttons["open-family-invite"]
             if add.waitForExistence(timeout: 3) { add.tap() }
             let label = app.textFields["family-invite-label"]
             XCTAssertTrue(label.waitForExistence(timeout: 10))
@@ -379,7 +379,7 @@ final class LaunchTests: XCTestCase {
         if env["WHATCHA_TEST_GENERATE_INVITE"] == "1" {
             app.buttons["I’m a child"].tap()
             paste("家庭服务：\(origin)\n管理口令：\(token)", into: app.buttons["family-setup-paste"])
-            let add = app.buttons["Add family member"]
+            let add = app.buttons["open-family-invite"]
             if add.waitForExistence(timeout: 3) { add.tap() }
             let label = app.textFields["family-invite-label"]
             XCTAssertTrue(label.waitForExistence(timeout: 10))

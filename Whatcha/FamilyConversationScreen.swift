@@ -179,7 +179,7 @@ struct FamilyConversationScreen: View {
                     } label: { Label("录音", image: "LuMic") }
                     .accessibilityIdentifier("record-message")
                     PhotosPicker(selection: $selection, matching: .images) {
-                        Label("照片", systemImage: "photo")
+                        Label("照片", image: "FamilyPicture")
                     }
                 }
             }
@@ -197,7 +197,7 @@ struct FamilyConversationScreen: View {
             }
             HStack(alignment: .bottom, spacing: 8) {
                 TextField(String(localized: "写消息"), text: $draft, axis: .vertical)
-                    .lineLimit(1...4)
+                    .lineLimit(1...(typeSize.isAccessibilitySize ? 2 : 4))
                     .accessibilityIdentifier("child-draft")
                     .focused($typing)
                     .padding(.leading, 12)
@@ -233,7 +233,7 @@ struct FamilyConversationScreen: View {
                 if let uuid = UUID(uuidString: id) { line.id = uuid }
                 media.play(line)
             } label: {
-                Label(String(localized: "\(item.seconds ?? 0) 秒"), systemImage: "waveform")
+                Label(String(localized: "\(item.seconds ?? 0) 秒"), image: "LuPlay")
             }.frame(minHeight: 48)
         }
     }
@@ -243,22 +243,22 @@ struct FamilyConversationScreen: View {
             Text(message.sender).font(.subheadline.weight(.medium))
                 .foregroundStyle(FamilyDesign.muted)
             if let photo = message.photo {
-                FamilyPhoto(connection: connection, session: photo.sessionID ?? conversation.id, message: photo.id)
+                FamilyPhoto(connection: connection, query: photo.mediaQuery(in: conversation.id))
                     .id(photo.mediaID ?? message.id)
             }
             if let voice = message.voice {
-                FamilyVoice(connection: connection, session: voice.sessionID ?? conversation.id,
-                            message: voice.id, media: media)
+                FamilyVoice(connection: connection, query: voice.mediaQuery(in: conversation.id), media: media)
                     .id(voice.mediaID ?? message.id)
             }
             if let direct = message.direct { directMedia(direct, id: message.id) }
             if message.direct == nil && message.voice == nil && !message.text.isEmpty && !(message.photo != nil && message.text == "[照片]") {
                 Text(message.text)
-                    .foregroundStyle(message.isMine ? FamilyDesign.primaryLabel : FamilyDesign.text)
+                    .modifier(FamilyMessageType())
+                    .foregroundStyle(message.isMine ? FamilyDesign.ink : FamilyDesign.text)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
-                    .background(message.isMine ? FamilyDesign.text : FamilyDesign.surface,
+                    .background(message.isMine ? FamilyDesign.green : FamilyDesign.surface,
                                 in: RoundedRectangle(cornerRadius: 14))
                     .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(FamilyDesign.border) }
             }
@@ -350,8 +350,7 @@ struct FamilyConversationScreen: View {
 private struct FamilyPhoto: View {
     struct Response: Decodable { let photo: Data }
     let connection: FamilyConnection
-    let session: String
-    let message: String
+    let query: [URLQueryItem]
     @State private var image: UIImage?
     @State private var failed = false
     @State private var attempt = 0
@@ -375,9 +374,7 @@ private struct FamilyPhoto: View {
             guard image == nil else { return }
             failed = false
             do {
-                let response: Response = try await connection.request("family/photo", query: [
-                    .init(name: "session", value: session), .init(name: "id", value: message)
-                ])
+                let response: Response = try await connection.request("family/photo", query: query)
                 guard let photo = UIImage(data: response.photo) else { throw URLError(.cannotDecodeContentData) }
                 image = photo
             } catch {
@@ -390,8 +387,7 @@ private struct FamilyPhoto: View {
 private struct FamilyVoice: View {
     struct Response: Decodable { let voice: Data }
     let connection: FamilyConnection
-    let session: String
-    let message: String
+    let query: [URLQueryItem]
     @ObservedObject var media: ChatMedia
     @State private var line: Line?
     @State private var loading = false
@@ -405,9 +401,7 @@ private struct FamilyVoice: View {
                 Task {
                     defer { loading = false }
                     do {
-                        let response: Response = try await connection.request("family/voice", query: [
-                            .init(name: "session", value: session), .init(name: "id", value: message)
-                        ])
+                        let response: Response = try await connection.request("family/voice", query: query)
                         let clip = Line(fromParent: true, text: "", at: 0,
                                         attachment: .voice(response.voice, seconds: 0))
                         line = clip
@@ -419,7 +413,7 @@ private struct FamilyVoice: View {
             }
         } label: {
             if loading { ProgressView() }
-            else { Label("播放或停止语音", systemImage: "waveform") }
+            else { Label("播放或停止语音", image: "LuPlay") }
         }.disabled(loading).frame(minHeight: 48)
     }
 }

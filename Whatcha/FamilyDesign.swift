@@ -22,12 +22,21 @@ enum FamilyDesign {
     static let danger = role(0xC62828, 0xF87171)
     static let dangerSoft = role(0xFBE9E9, 0x381C20)
     static let body = Font.custom("OOJakarta-Regular", size: 16, relativeTo: .body)
+    static let bodyLeading: CGFloat = max(0, 16 * 1.6 - (UIFont(name: "OOJakarta-Regular", size: 16)?.lineHeight ?? 20))
     static let button = Font.custom("OOJakarta-SemiBold", size: 16, relativeTo: .body)
     static let title = Font.custom("OOBricolage-Heading", size: 24, relativeTo: .title2)
     static let mono = Font.custom("OOMono-Medium", size: 16, relativeTo: .body)
     static let green = Color(uiColor: rgb(0x22D27A))
     static let ink = Color(uiColor: rgb(0x0F1411))
     static let primaryLabel = role(0xFFFFFF, 0x0F1411)
+}
+
+struct FamilyMessageType: ViewModifier {
+    @ScaledMetric(relativeTo: .body) private var spacing = FamilyDesign.bodyLeading
+
+    func body(content: Content) -> some View {
+        content.font(FamilyDesign.body).lineSpacing(spacing)
+    }
 }
 
 struct FamilyAction: ButtonStyle {
@@ -43,8 +52,8 @@ struct FamilyAction: ButtonStyle {
     }
 
     func makeBody(configuration: Configuration) -> some View {
-        let fill = kind != .secondary ? FamilyDesign.text : FamilyDesign.surface
-        let label = kind != .secondary ? FamilyDesign.primaryLabel : FamilyDesign.text
+        let fill = kind == .confirm ? FamilyDesign.green : (kind == .start ? FamilyDesign.text : FamilyDesign.surface)
+        let label = kind == .confirm ? FamilyDesign.ink : (kind == .start ? FamilyDesign.primaryLabel : FamilyDesign.text)
         return configuration.label
             .transaction { $0.animation = nil }
             .font(FamilyDesign.button)
