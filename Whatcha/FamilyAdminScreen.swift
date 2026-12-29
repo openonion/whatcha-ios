@@ -108,6 +108,8 @@ struct FamilyAdminScreen: View {
     @ScaledMetric private var pasteHeight: CGFloat = 52
     @State private var path: [Destination] = []
     @State private var reminders: ReminderState = .idle
+    @State private var retryDisabling = false
+    @AppStorage("childFamilyReadMarkers") private var readMarkers = Data()
     @State private var recentDirect: [String: FamilyMember.Direct] = [:]
     @State private var resolving: Set<Int64> = []
     @State private var failedHandoffs: Set<Int64> = []
@@ -244,11 +246,12 @@ struct FamilyAdminScreen: View {
         case .enabled: Text("留言提醒已开启").fixedSize(horizontal: false, vertical: true).foregroundStyle(FamilyDesign.success)
         case .disabled: Text("留言提醒已关闭").foregroundStyle(FamilyDesign.muted)
         case .failed(let message):
-            if let connection, registeredToken.isEmpty {
-                Button { Task { await toggleNotifications(connection) } } label: {
+            if let connection {
+                Button { Task { await retryReminders(connection) } } label: {
                     Text(message).foregroundStyle(FamilyDesign.danger).fixedSize(horizontal: false, vertical: true)
-                }.disabled(busy)
-            } else { Text(message).foregroundStyle(FamilyDesign.danger) }
+                        .frame(minHeight: 48)
+                }.disabled(busy).accessibilityIdentifier("retry-reminders")
+            }
         }
     }
 
@@ -271,7 +274,10 @@ struct FamilyAdminScreen: View {
                     handoffList
                 case .conversation(let conversation):
                     if let connection {
-                        FamilyConversationScreen(connection: connection, conversation: conversation) { parent, message in
+                        FamilyConversationScreen(connection: connection, conversation: conversation, onRead: { message in
+                            guard self.connection?.token == connection.token else { return }
+                            markRead(message, in: conversation, connection: connection)
+                        }) { parent, message in
                             recentDirect[parent] = message
                         }
                         .id(conversation.id)
@@ -317,11 +323,13 @@ struct FamilyAdminScreen: View {
                 guard let token, let connection,
                       reminders == .registering || (!reminders.busy && !registeredToken.isEmpty && registeredToken != token)
                 else { return }
+                retryDisabling = false
                 reminders = .updating
                 Task { await updateNotificationToken(token, connection: connection) }
             }
             .onReceive(notifications.$registrationFailed) { failed in
                 if failed && (reminders == .registering || (!reminders.busy && !registeredToken.isEmpty)) {
+                    retryDisabling = false
                     reminders = .failed(String(localized: "未能注册 iPhone 提醒，请稍后重试。"))
                 }
             }
@@ -329,17 +337,18 @@ struct FamilyAdminScreen: View {
                 guard reminders == .registering else { return }
                 do { try await Task.sleep(for: .seconds(20)) } catch { return }
                 if reminders == .registering {
+                    retryDisabling = false
                     reminders = .failed(String(localized: "未能注册 iPhone 提醒，请稍后重试。"))
                 }
             }
             .onChange(of: path) { _, destinations in
                 if destinations.isEmpty, let connection { Task { await refresh(connection) } }
             }
-            .task(id: scenePhase == .active ? connection?.url : nil) {
-                guard scenePhase == .active, let current = connection else { return }
+            .task(id: scenePhase == .active && path.isEmpty ? connection?.url : nil) {
+                guard scenePhase == .active, path.isEmpty, let current = connection else { return }
                 while !Task.isCancelled {
-                    do { try await Task.sleep(for: .seconds(8)) } catch { return }
-                    guard !busy, !path.contains(.handoffs), overview != nil else { continue }
+                    do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                    guard !busy, path.isEmpty, overview != nil else { continue }
                     // Leave controls usable and preserve drafts during background updates.
                     let revision = refreshRevision
                     guard let update: FamilyOverview = try? await current.request("family"),
@@ -545,6 +554,10 @@ extension FamilyAdminScreen {
                             .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(conversation.label).font(.headline)
+                            if isUnread(conversation, connection: connection) {
+                                Text("有新留言").font(.callout.weight(.semibold))
+                                    .accessibilityIdentifier("family-unread")
+                            }
                             if let member = member(for: conversation) {
                                 Text("已配对").font(.caption).foregroundStyle(FamilyDesign.success)
                                 if member.pendingID != nil { Text("新邀请待使用").font(.caption) }
@@ -567,6 +580,32 @@ extension FamilyAdminScreen {
             }
         }
         .listRowBackground(FamilyDesign.surface)
+    }
+
+    private var markers: [String: String] {
+        (try? JSONDecoder().decode([String: String].self, from: readMarkers)) ?? [:]
+    }
+
+    // Do not write message text or family names to preferences.
+    private func fingerprint(_ fields: [String], _ connection: FamilyConnection) -> String {
+        let material = [connection.token, connection.url.absoluteString] + fields
+        let bytes = material.map { "\($0.utf8.count):\($0)" }.joined().utf8
+        return Data(SHA256.hash(data: Data(bytes))).base64EncodedString()
+    }
+
+    private func marker(_ message: FamilyConversation.Message, _ connection: FamilyConnection) -> String {
+        fingerprint([message.sessionID ?? "", message.id, message.mediaID ?? "", message.text], connection)
+    }
+
+    private func markRead(_ message: FamilyConversation.Message, in thread: FamilyConversation, connection: FamilyConnection) {
+        var values = markers
+        values[fingerprint([thread.parent ?? thread.id], connection)] = marker(message, connection)
+        if let data = try? JSONEncoder().encode(values) { readMarkers = data }
+    }
+
+    private func isUnread(_ thread: FamilyConversation, connection: FamilyConnection) -> Bool {
+        guard let last = FamilyConversation.lastParent(in: thread.messages) else { return false }
+        return markers[fingerprint([thread.parent ?? thread.id], connection)] != marker(last, connection)
     }
 
     private func preview(for conversation: FamilyConversation) -> String {
@@ -770,6 +809,11 @@ extension FamilyAdminScreen {
             let receipt: Receipt = try await connection.request("family/revoke", body: body)
             guard receipt.id == member.id else { throw URLError(.badServerResponse) }
             if invitation?.pendingID == member.id { invitation = nil }
+            if member.paired {
+                var values = markers
+                values.removeValue(forKey: fingerprint([member.id], connection))
+                if let data = try? JSONEncoder().encode(values) { readMarkers = data }
+            }
             busy = false
             await refresh(connection)
         } catch {
@@ -778,10 +822,30 @@ extension FamilyAdminScreen {
         }
     }
 
-    private func toggleNotifications(_ connection: FamilyConnection) async {
+    private func retryReminders(_ connection: FamilyConnection) async {
+        guard !busy, !reminders.busy else { return }
+        if retryDisabling {
+            await toggleNotifications(connection)
+            return
+        }
+        reminders = .asking
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        if settings.authorizationStatus == .denied {
+            reminders = .failed(String(localized: "可在 iPhone 设置中允许「在干嘛」发送提醒。"))
+            if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+                await UIApplication.shared.open(url)
+            }
+            return
+        }
+        reminders = .idle
+        await toggleNotifications(connection, retryEnable: true)
+    }
+
+    private func toggleNotifications(_ connection: FamilyConnection, retryEnable: Bool = false) async {
         guard !reminders.busy else { return }
+        retryDisabling = !retryEnable && !registeredToken.isEmpty
         do {
-            if registeredToken.isEmpty {
+            if !retryDisabling {
                 reminders = .asking
                 let center = UNUserNotificationCenter.current()
                 guard try await center.requestAuthorization(options: [.alert, .sound]) else {
@@ -796,6 +860,7 @@ extension FamilyAdminScreen {
                 try await setNotification(registeredToken, enabled: false, connection)
                 registeredToken = ""
                 UIApplication.shared.unregisterForRemoteNotifications()
+                retryDisabling = false
                 reminders = .disabled
             }
         } catch {
@@ -889,6 +954,8 @@ extension FamilyAdminScreen {
             error = String(localized: "无法清除管理员连接，请重试。")
             return
         }
+        readMarkers = Data()
+        retryDisabling = false
         registeredToken = ""
         UIApplication.shared.unregisterForRemoteNotifications()
         path = []
