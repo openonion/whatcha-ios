@@ -96,7 +96,12 @@ struct FamilyAdminScreen: View {
     @EnvironmentObject private var notifications: FamilyNotificationDelegate
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("childNotificationsToken") private var registeredToken = ""
-    @State private var showHandoffs = false
+    private enum Destination: Hashable {
+        case handoffs
+        case conversation(FamilyConversation)
+    }
+
+    @State private var path: [Destination] = []
     @State private var requestingNotifications = false
     @State private var resolving: Set<Int64> = []
     @State private var failedHandoffs: Set<Int64> = []
@@ -211,7 +216,7 @@ struct FamilyAdminScreen: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             Group {
                 if let connection { dashboard(connection) } else { setup }
             }
@@ -222,40 +227,16 @@ struct FamilyAdminScreen: View {
                     Button("选择身份", action: switchRole).font(.subheadline.weight(.medium)).disabled(busy)
                 }
             }
-            .navigationDestination(isPresented: $showHandoffs) {
-                List {
-                    if overview == nil {
-                        if let connection, error != nil {
-                            Button("无法加载留言，点此重试") { Task { await refresh(connection) } }
-                        } else {
-                            ProgressView("正在加载留言")
-                        }
-                    } else if overview?.handoffs?.isEmpty != false {
-                        Text("暂无待处理留言")
-                    }
-                    ForEach(overview?.handoffs ?? []) { handoff in
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(senderName(handoff)).font(.headline)
-                            Text(handoff.text)
-                            if let conversation = conversations.first(where: { $0.parent == handoff.parent }),
-                               let connection {
-                                NavigationLink("打开\(conversation.label)的会话") {
-                                    FamilyConversationScreen(connection: connection, conversation: conversation)
-                                }
-                            }
-                            if let connection {
-                                Button(resolving.contains(handoff.id) ? "正在处理…" :
-                                       failedHandoffs.contains(handoff.id) ? "处理失败，点此重试" : "标记已处理") {
-                                    Task { await resolve(handoff, connection: connection) }
-                                }.disabled(resolving.contains(handoff.id))
-                            }
-                        }
+            .navigationDestination(for: Destination.self) { destination in
+                switch destination {
+                case .handoffs:
+                    handoffList
+                case .conversation(let conversation):
+                    if let connection {
+                        FamilyConversationScreen(connection: connection, conversation: conversation)
+                            .id(conversation.id)
                     }
                 }
-                .scrollContentBackground(.hidden)
-                .background(FamilyDesign.paper)
-                .navigationTitle("家人留言")
-                .refreshable { if let connection { await refresh(connection) } }
             }
             .alert("撤销家人配对？", isPresented: Binding(
                 get: { revoking != nil }, set: { if !$0 { revoking = nil } }
@@ -269,9 +250,8 @@ struct FamilyAdminScreen: View {
             }
             .task {
                 if let connection {
-                    await refresh(connection)
+                    if notifications.pendingTap == nil { await refresh(connection) }
                     if !registeredToken.isEmpty { UIApplication.shared.registerForRemoteNotifications() }
-                    if notifications.handoffOpenCount > 0 { showHandoffs = true }
                 }
             }
             .onReceive(notifications.$token) { token in
@@ -285,17 +265,11 @@ struct FamilyAdminScreen: View {
                     error = "未能注册 iPhone 提醒，请稍后重试。"
                 }
             }
-            .onChange(of: notifications.handoffOpenCount) { _, _ in
-                if let connection {
-                    showHandoffs = true
-                    Task { await refresh(connection) }
-                }
-            }
             .task(id: scenePhase == .active ? connection?.url : nil) {
                 guard scenePhase == .active, let current = connection else { return }
                 while !Task.isCancelled {
                     do { try await Task.sleep(for: .seconds(8)) } catch { return }
-                    guard !busy, !showHandoffs, overview != nil else { continue }
+                    guard !busy, !path.contains(.handoffs), overview != nil else { continue }
                     // Leave controls usable and preserve drafts during background updates.
                     let revision = refreshRevision
                     guard let update: FamilyOverview = try? await current.request("family"),
@@ -305,11 +279,73 @@ struct FamilyAdminScreen: View {
                 }
             }
             .onChange(of: scenePhase) { _, phase in
-                if phase == .active, let connection { Task { await refresh(connection) } }
+                if phase == .active, notifications.pendingTap == nil, let connection {
+                    Task { await refresh(connection) }
+                }
             }
+        }
+        // Keep observing while a different conversation covers the dashboard.
+        .onChange(of: scenePhase == .active && !busy ? notifications.pendingTap : nil, initial: true) { _, tap in
+            guard let tap else { return }
+            guard let connection else {
+                notifications.pendingTap = nil
+                return
+            }
+            Task { await open(tap, connection: connection) }
         }
         .tint(FamilyDesign.text)
         .foregroundStyle(FamilyDesign.text)
+    }
+}
+
+extension FamilyAdminScreen {
+    private func open(_ tap: FamilyNotificationDelegate.Tap, connection: FamilyConnection) async {
+        guard !busy, notifications.pendingTap == tap else { return }
+        await refresh(connection)
+        guard notifications.pendingTap == tap, scenePhase == .active,
+              self.connection?.url == connection.url, self.connection?.token == connection.token else { return }
+        notifications.pendingTap = nil
+        let available = conversations
+        let id = tap.target.conversationID(in: available.map { ($0.id, $0.parent) },
+                                           pendingParents: overview?.handoffs?.map(\.parent) ?? [])
+        if let id, let conversation = available.first(where: { $0.id == id }) {
+            path = [.conversation(conversation)]
+        } else {
+            path = [.handoffs]
+        }
+    }
+
+    private var handoffList: some View {
+        List {
+            if overview == nil {
+                if let connection, error != nil {
+                    Button("无法加载留言，点此重试") { Task { await refresh(connection) } }
+                } else {
+                    ProgressView("正在加载留言")
+                }
+            } else if overview?.handoffs?.isEmpty != false {
+                Text("暂无待处理留言")
+            }
+            ForEach(overview?.handoffs ?? []) { handoff in
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(senderName(handoff)).font(.headline)
+                    Text(handoff.text)
+                    if let conversation = conversations.first(where: { $0.parent == handoff.parent }) {
+                        NavigationLink("打开\(conversation.label)的会话", value: Destination.conversation(conversation))
+                    }
+                    if let connection {
+                        Button(resolving.contains(handoff.id) ? "正在处理…" :
+                               failedHandoffs.contains(handoff.id) ? "处理失败，点此重试" : "标记已处理") {
+                            Task { await resolve(handoff, connection: connection) }
+                        }.disabled(resolving.contains(handoff.id))
+                    }
+                }
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(FamilyDesign.paper)
+        .navigationTitle("家人留言")
+        .refreshable { if let connection { await refresh(connection) } }
     }
 }
 
@@ -379,7 +415,7 @@ extension FamilyAdminScreen {
     private func messageSection(_ connection: FamilyConnection) -> some View {
         Section("消息") {
             Button {
-                showHandoffs = true
+                path = [.handoffs]
                 Task { await refresh(connection) }
             } label: {
                 VStack(alignment: .leading, spacing: 4) {
@@ -394,9 +430,7 @@ extension FamilyAdminScreen {
             .accessibilityIdentifier("family-handoffs")
             if overview != nil && conversations.isEmpty { Text("家人配对后，会在这里看到会话。").foregroundStyle(.secondary) }
             ForEach(conversations) { conversation in
-                NavigationLink {
-                    FamilyConversationScreen(connection: connection, conversation: conversation)
-                } label: {
+                NavigationLink(value: Destination.conversation(conversation)) {
                     HStack(spacing: 12) {
                         Text(String(conversation.label.prefix(1))).font(.headline)
                             .frame(width: 40, height: 40)
@@ -658,6 +692,8 @@ extension FamilyAdminScreen {
         }
         registeredToken = ""
         UIApplication.shared.unregisterForRemoteNotifications()
+        path = []
+        notifications.pendingTap = nil
         self.connection = nil
         overview = nil
         invitation = nil

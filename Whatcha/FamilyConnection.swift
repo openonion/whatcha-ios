@@ -8,8 +8,8 @@ struct FamilyMember: Decodable, Identifiable {
     let paired: Bool
 }
 
-struct FamilyConversation: Decodable, Identifiable {
-    struct Message: Decodable, Identifiable {
+struct FamilyConversation: Decodable, Identifiable, Hashable {
+    struct Message: Decodable, Identifiable, Hashable {
         let id: String
         let sender: String
         let text: String
