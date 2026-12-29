@@ -11,7 +11,7 @@ Whatcha lets family members pair and exchange messages. The child can send a rep
 **What stays on the phone**
 
 - The conversation: your messages, the agent's replies and the session ID.
-- The pairing: the agent's address and the invite code from the 口令.
+- The pairing: the agent's address and the code from the family invitation.
 - The phone's own Ed25519 signing key, created when you first open parent mode and kept in the iOS Keychain on this device only.
 - Photos and recordings you choose to send are kept with the conversation. The child-side administrator connection is saved in the iOS Keychain on that device only.
 
@@ -46,7 +46,7 @@ Questions or requests: open an issue at https://github.com/openonion/whatcha-ios
 **留在手机上的**
 
 - 对话：你发的消息、智能体的回复和会话编号。
-- 配对：口令里的智能体地址和邀请码。
+- 配对：邀请中的智能体地址和配对凭证。
 - 手机自己的 Ed25519 签名密钥，首次打开家长端时生成，只保存在这台设备的 iOS 钥匙串里。
 - 选中并发送的照片和录音随会话一起保存在本机。孩子端的管理员连接仅保存在本机 iOS 钥匙串。
 

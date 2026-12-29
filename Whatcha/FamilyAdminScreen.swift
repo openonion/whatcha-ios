@@ -26,13 +26,13 @@ private struct InstallGuide: View {
                     UIPasteboard.general.string = prompt
                     copied = true
                 } label: {
-                    Label(copied ? String(localized: "已复制，去电脑粘贴") : String(localized: "复制安装提示词"), systemImage: copied ? "checkmark" : "doc.on.doc")
+                    Label(copied ? String(localized: "已复制，去电脑粘贴") : String(localized: "复制安装提示词"), image: copied ? "LuCheck" : "LuCopy")
                 }
                 .buttonStyle(FamilyAction(.start))
                 .accessibilityIdentifier("copy-install-prompt")
             }
             ShareLink(item: Self.page) {
-                Label("把安装页发到电脑", systemImage: "square.and.arrow.up")
+                Label("把安装页发到电脑", image: "LuUpload")
             }
             .buttonStyle(FamilyAction(.secondary))
         }
@@ -83,7 +83,11 @@ private struct ShareableInvite {
 
     init(message: String, name: String) throws {
         guard let code = Pairing.parse(message)?.invite else { throw URLError(.cannotParseResponse) }
+        // Preserve the machine-readable fields for older phones.
         self.message = message
+            .replacingOccurrences(of: "「在干嘛」家人口令 #WC1.", with: String(localized: "家人邀请") + " #WC1.")
+            .replacingOccurrences(of: "长按这条消息，点「复制」，再打开「在干嘛」",
+                                  with: String(localized: "复制整条邀请，再打开「在干嘛」。"))
         self.name = name
         // family_overview identifies an unused invitation by its digest, never by the display name.
         pendingID = SHA256.hash(data: Data(code.utf8)).map { String(format: "%02x", $0) }.joined()
@@ -181,7 +185,7 @@ struct FamilyAdminScreen: View {
         List {
             if let error {
                 Button { Task { await refresh(connection) } } label: {
-                    Label(error, systemImage: "arrow.clockwise").foregroundStyle(FamilyDesign.danger)
+                    Label(error, image: "LuRefreshCw").foregroundStyle(FamilyDesign.danger)
                 }
                 .disabled(busy)
             }
@@ -202,15 +206,15 @@ struct FamilyAdminScreen: View {
                     Task { await toggleNotifications(connection) }
                 } label: {
                     if case .failed = reminders, registeredToken.isEmpty {
-                        Label("留言提醒未开启，点此重试", systemImage: "bell")
+                        Label("留言提醒未开启，点此重试", image: "FamilyBell")
                     } else {
-                        Label(registeredToken.isEmpty ? String(localized: "开启留言提醒") : String(localized: "关闭留言提醒"), systemImage: "bell")
+                        Label(registeredToken.isEmpty ? String(localized: "开启留言提醒") : String(localized: "关闭留言提醒"), image: "FamilyBell")
                     }
                 }.disabled(busy || reminders.busy)
                 .accessibilityIdentifier("toggle-reminders")
                 reminderFeedback
                 Button { Task { await disconnect(connection) } } label: {
-                    Label("退出管理员连接", systemImage: "rectangle.portrait.and.arrow.right")
+                    Label("退出管理员连接", image: "LuExternalLink")
                 }.disabled(busy || reminders.busy)
             }
             .listRowBackground(FamilyDesign.surface)
@@ -391,12 +395,12 @@ extension FamilyAdminScreen {
         Section {
             if let invitation {
                 VStack(alignment: .leading, spacing: 12) {
-                    Label(String(localized: "给\(invitation.name)的邀请"), systemImage: "envelope")
+                    Label(String(localized: "给\(invitation.name)的邀请"), image: "LuMail")
                         .font(FamilyDesign.title)
                     Text(String(localized: "请单独发给\(invitation.name)。对方复制整条邀请，打开「在干嘛」，选「我是家长」后粘贴。"))
                         .foregroundStyle(FamilyDesign.muted)
                     ShareLink(item: invitation.message) {
-                        Label(String(localized: "分享给\(invitation.name)"), systemImage: "square.and.arrow.up")
+                        Label(String(localized: "分享给\(invitation.name)"), image: "LuUpload")
                     }
                     .buttonStyle(FamilyAction(.start))
                     Button {
@@ -404,7 +408,7 @@ extension FamilyAdminScreen {
                             options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(600)])
                         copiedInvite = true
                     } label: {
-                        Label(copiedInvite ? String(localized: "已复制完整邀请") : String(localized: "复制完整邀请"), systemImage: "doc.on.doc")
+                        Label(copiedInvite ? String(localized: "已复制完整邀请") : String(localized: "复制完整邀请"), image: "LuCopy")
                     }
                     .buttonStyle(FamilyAction(.secondary))
                     .accessibilityIdentifier("copy-family-invite")
@@ -419,7 +423,7 @@ extension FamilyAdminScreen {
                 .padding(.top, 12)
             } else if showingInvite || conversations.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
-                    Label("邀请家人", systemImage: "person.badge.plus").font(FamilyDesign.title)
+                    Label("邀请家人", image: "LuPlus").font(FamilyDesign.title)
                     Text("你怎么称呼对方？每位家人用一条单独的邀请。")
                         .foregroundStyle(FamilyDesign.muted)
                     Text("称呼，例如妈妈").fixedSize(horizontal: false, vertical: true)
@@ -437,7 +441,8 @@ extension FamilyAdminScreen {
                 }
                 .padding(.vertical, 12)
             } else {
-                Button("添加家人", systemImage: "person.badge.plus") { showingInvite = true }
+                Button { showingInvite = true } label: { Label("邀请家人", image: "LuPlus") }
+                    .accessibilityIdentifier("open-family-invite")
             }
         }
         .listRowBackground(FamilyDesign.surface)
@@ -499,6 +504,7 @@ extension FamilyAdminScreen {
             return String(localized: "我：\(text)")
         }
         guard let last = conversation.messages.last else { return String(localized: "已配对，打个招呼吧") }
+        if last.hasVoice == true { return String(localized: "语音消息") }
         if last.hasPhoto == true { return String(localized: "照片") }
         return last.sender == "user" ? last.text : String(localized: "AI 代答 · \(last.text)")
     }

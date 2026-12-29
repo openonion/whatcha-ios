@@ -37,7 +37,17 @@ struct FamilyConversation: Decodable, Identifiable, Hashable {
         let text: String
         let at: Int64?
         var hasPhoto: Bool?
+        var hasVoice: Bool?
+        var mediaID: String?
         var sessionID: String?
+
+        // A failed turn can reuse current-prompt between the list and the download.
+        func mediaQuery(in conversation: String) -> [URLQueryItem] {
+            var items = [URLQueryItem(name: "session", value: sessionID ?? conversation),
+                         URLQueryItem(name: "id", value: id)]
+            if let mediaID { items.append(URLQueryItem(name: "mediaID", value: mediaID)) }
+            return items
+        }
     }
 
     let id: String

@@ -2,6 +2,28 @@ import XCTest
 @testable import WhatchaCore
 
 final class ConversationTests: XCTestCase {
+    func testDirectAttachmentsSurviveReplayAndStorage() throws {
+        let payload = """
+        {"messages":[
+          {"id":"07e48dbf-d766-4f11-b39c-8162061afa01","sequence":5,"text":"Photo","at":20,
+           "media":{"kind":"photo","data":"/9j/"}},
+          {"id":"07e48dbf-d766-4f11-b39c-8162061afa02","sequence":6,"text":"Voice","at":21,
+           "media":{"kind":"voice","data":"AAAAAGZ0eXA=","seconds":3}}
+        ]}
+        """
+        let page = try JSONDecoder().decode(ChildMessagePage.self, from: Data(payload.utf8))
+        let lines = [Line]().addingChildMessages(page.messages)
+        XCTAssertEqual(lines.addingChildMessages(page.messages), lines)
+        XCTAssertEqual(lines.first?.attachment, .photo(Data([255, 216, 255])))
+        XCTAssertEqual(lines.last?.attachment, .voice(Data(base64Encoded: "AAAAAGZ0eXA=")!, seconds: 3))
+        for message in page.messages {
+            let media = try XCTUnwrap(message.media)
+            let encoded = try JSONEncoder().encode(FamilyMedia(media.attachment))
+            XCTAssertEqual(try JSONDecoder().decode(FamilyMedia.self, from: encoded), media)
+        }
+        XCTAssertEqual(try JSONDecoder().decode([Line].self, from: JSONEncoder().encode(lines)), lines)
+    }
+
     func testManualRepliesKeepSourceAndOrderAfterReplay() throws {
         let payload = """
         {"messages":[{"id":"07e48dbf-d766-4f11-b39c-8162061afa01","sequence":5,"text":"我到了","at":20}]}

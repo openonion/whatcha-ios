@@ -35,11 +35,30 @@ public enum ChatAttachment: Codable, Equatable {
     }
 }
 
+public struct FamilyMedia: Codable, Equatable {
+    public enum Kind: String, Codable { case photo, voice }
+    public let kind: Kind
+    public let data: Data
+    public let seconds: Int?
+
+    public init(_ attachment: ChatAttachment) {
+        switch attachment {
+        case .photo(let bytes): kind = .photo; data = bytes; seconds = nil
+        case .voice(let bytes, let duration): kind = .voice; data = bytes; seconds = duration
+        }
+    }
+
+    public var attachment: ChatAttachment {
+        kind == .photo ? .photo(data) : .voice(data, seconds: seconds ?? 0)
+    }
+}
+
 public struct ChildMessage: Decodable, Equatable, Identifiable {
     public let id: UUID
     public let sequence: Int64
     public let text: String
     public let at: Int64
+    public var media: FamilyMedia?
 }
 
 public struct ChildMessagePage: Decodable {
@@ -66,6 +85,7 @@ public extension Array where Element == Line {
         var combined = self
         for message in messages.sorted(by: { $0.sequence < $1.sequence }) where message.sequence > cursor {
             var line = Line(fromParent: false, text: message.text, at: message.at)
+            line.attachment = message.media?.attachment
             line.id = message.id
             line.childSequence = message.sequence
             let index = combined.lastIndex(where: { $0.at <= message.at }).map { $0 + 1 } ?? 0

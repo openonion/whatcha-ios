@@ -182,7 +182,7 @@ final class ChatModel: ObservableObject {
                 if combined.count != lines.count {
                     snapshot.lines = combined
                     save()
-                    if page.messages.count == 100 { delay = 0 }
+                    if page.messages.count == 100 || page.messages.contains(where: { $0.media != nil }) { delay = 0 }
                 }
             } catch {
                 guard !Task.isCancelled, childMessagesOrigin == origin, pairing?.agent == agent else { return }
