@@ -24,6 +24,8 @@ struct ChatScreen: View {
     @State private var slowReply = false
     @FocusState private var typing: Bool
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var largeText: Bool { typeSize.isAccessibilitySize }
     @ScaledMetric private var bodySize: CGFloat = 24
 
     var body: some View {
@@ -149,6 +151,8 @@ struct ChatScreen: View {
     private var chat: some View {
         VStack(spacing: 0) {
             Text(model.header)
+                .lineLimit(largeText ? 1 : nil)
+                .accessibilityIdentifier("chat-title")
                 .font(.system(size: bodySize, weight: .medium))
                 .frame(maxWidth: .infinity, minHeight: 60)
                 .padding(.horizontal, 60)
@@ -167,20 +171,28 @@ struct ChatScreen: View {
                     .accessibilityLabel("关于")
                 }
             Divider()
-            if let trouble = statusText(model.status) { statusStrip(NSLocalizedString(trouble, comment: "")) }
-            if model.status == .online && model.childMessagesOrigin == nil {
-                Text("这条口令只能收到 AI 代答。要收本人回复，请孩子发完整的新邀请。")
-                    .font(.callout).padding(8)
-            } else if model.status == .online && model.directRepliesDelayed {
-                statusStrip(String(localized: "本人回复暂时收不到，正在自动重试。")).font(.callout)
+            if largeText {
+                conversation
+            } else {
+                notices
+                if model.lines.isEmpty { emptyChat } else { conversation }
             }
-            if slowReply && model.status == .online {
-                Button("等得有点久，检查连接") { model.checkConnection() }
-                    .font(.callout)
-                    .padding(8)
-            }
-            if model.lines.isEmpty { emptyChat } else { conversation }
             if showsComposer(model.status) { composer }
+        }
+    }
+
+    @ViewBuilder private var notices: some View {
+        if let trouble = statusText(model.status) { statusStrip(NSLocalizedString(trouble, comment: "")) }
+        if model.status == .online && model.childMessagesOrigin == nil {
+            Text("这条口令只能收到 AI 代答。要收本人回复，请孩子发完整的新邀请。")
+                .font(.callout).padding(8)
+        } else if model.status == .online && model.directRepliesDelayed {
+            statusStrip(String(localized: "本人回复暂时收不到，正在自动重试。")).font(.callout)
+        }
+        if slowReply && model.status == .online {
+            Button("等得有点久，检查连接") { model.checkConnection() }
+                .font(.callout)
+                .padding(8)
         }
     }
 
@@ -216,6 +228,10 @@ struct ChatScreen: View {
             ScrollViewReader { scroll in
                 ScrollView {
                     LazyVStack(spacing: 16) {
+                        if largeText {
+                            notices
+                            if model.lines.isEmpty { emptyChat.fixedSize(horizontal: false, vertical: true) }
+                        }
                         ForEach(Array(model.lines.enumerated()), id: \.element.id) { index, line in
                             VStack(spacing: 16) {
                                 if showsTime(index) { timeLabel(line.at) }
@@ -229,6 +245,10 @@ struct ChatScreen: View {
                                                }
                                            })
                             }
+                        }
+                        if largeText, let error = media.error {
+                            Text(error).font(.callout).foregroundStyle(FamilyDesign.danger)
+                                .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 12)
                         }
                         Color.clear.frame(height: 1).id("thread-end")
                     }
@@ -260,15 +280,17 @@ struct ChatScreen: View {
     private var composer: some View {
         VStack(spacing: 0) {
             Divider()
-            if let error = media.error {
+            if !largeText, let error = media.error {
                 Text(error).font(.footnote).foregroundStyle(.red).padding(.horizontal, 12)
             }
             HStack(spacing: 20) {
                 if media.recording {
-                    Button("取消录音") { media.cancelRecording() }
-                    Button("发送语音") {
-                        if let attachment = media.finishRecording() { sendAttachment(attachment) }
+                    Button { media.cancelRecording() } label: {
+                        Label("取消录音", systemImage: "xmark")
                     }
+                    Button {
+                        if let attachment = media.finishRecording() { sendAttachment(attachment) }
+                    } label: { Label("发送语音", systemImage: "paperplane.fill") }
                 } else {
                     Button { Task { await media.startRecording() } } label: {
                         Label(media.startingRecording ? String(localized: "正在开始录音") : String(localized: "录音"), systemImage: "mic")
@@ -281,14 +303,15 @@ struct ChatScreen: View {
                 }
                 Spacer()
             }
+            .modifier(ChatMediaLabels(compact: largeText))
             .font(.body)
             .padding(.horizontal, 12)
             .frame(minHeight: 44)
             HStack(alignment: .bottom, spacing: 8) {
                 TextField("写消息", text: $draft, axis: .vertical)
-                    .lineLimit(1...4)
+                    .lineLimit(1...(largeText ? 1 : 4))
                     .padding(.horizontal, 12)
-                    .padding(.vertical, 13)
+                    .padding(.vertical, largeText ? 4 : 13)
                     .frame(minHeight: 60)
                     .background(.white, in: RoundedRectangle(cornerRadius: 6))
                     .focused($typing)
@@ -300,12 +323,17 @@ struct ChatScreen: View {
                         model.send(draft)
                         draft = ""
                     } label: {
-                        Text("发送")
+                        Group {
+                            if largeText { Image(systemName: "arrow.up").font(.system(size: 24, weight: .bold)) }
+                            else { Text("发送") }
+                        }
+                            .accessibilityLabel("发送")
                             .foregroundStyle(Color.black)
-                            .frame(minWidth: 88, minHeight: 60)
+                            .frame(minWidth: largeText ? 52 : 88, minHeight: 60)
                             .background(wechatGreen, in: RoundedRectangle(cornerRadius: 6))
                     }
                     .buttonStyle(.plain)
+                    .accessibilityIdentifier("send-message")
                 }
             }
             .padding(.horizontal, 12)
@@ -316,6 +344,26 @@ struct ChatScreen: View {
 
     private func sendAttachment(_ attachment: ChatAttachment) {
         model.send(attachment.prompt, attachment: attachment)
+    }
+}
+
+private struct ChatMediaLabels: ViewModifier {
+    let compact: Bool
+
+    func body(content: Content) -> some View {
+        if compact {
+            content.labelStyle(.iconOnly).font(.system(size: 24))
+                .buttonStyle(AccessibleMediaButton())
+        } else {
+            content.labelStyle(.titleAndIcon)
+        }
+    }
+}
+
+private struct AccessibleMediaButton: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.frame(minWidth: 48, minHeight: 48)
+            .contentShape(Rectangle()).opacity(configuration.isPressed ? 0.6 : 1)
     }
 }
 
@@ -380,6 +428,8 @@ private struct MessageRow: View {
     let agentName: String
     let retry: () -> Void
     let play: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var largeText: Bool { typeSize.isAccessibilitySize }
     @ScaledMetric private var bodySize: CGFloat = 24
 
     var body: some View {
@@ -389,14 +439,14 @@ private struct MessageRow: View {
                     .font(.body.weight(.medium))
                     .foregroundStyle(line.childSequence == nil ? FamilyDesign.muted : FamilyDesign.success)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.leading, 82)
+                    .padding(.leading, largeText ? 12 : 82)
                     .accessibilityHidden(true)
             }
             HStack(alignment: .top, spacing: 0) {
                 if line.fromParent { Spacer(minLength: 0) }
-                if !line.fromParent { avatar; tail }
+                if !largeText && !line.fromParent { avatar; tail }
                 HStack(spacing: 0) {
-                    if line.fromParent { deliveryMark }
+                    if !largeText && line.fromParent { deliveryMark }
                     bubble
                         .lineSpacing(bodySize / 6)
                         .padding(.horizontal, 14)
@@ -406,13 +456,16 @@ private struct MessageRow: View {
                         .accessibilityLabel(String(localized: "\(sender)：\(line.text)"))
                         .accessibilityIdentifier(line.fromParent ? "parent-message" : (line.childSequence == nil ? "ai-reply" : "child-reply"))
                 }
-                .frame(maxWidth: line.fromParent ? 330 : 270,
+                .frame(maxWidth: largeText ? .infinity : (line.fromParent ? 330 : 270),
                        alignment: line.fromParent ? .trailing : .leading)
-                .layoutPriority(-1)
-                if line.fromParent { tail; avatar }
+                .layoutPriority(largeText ? 1 : -1)
+                if !largeText && line.fromParent { tail; avatar }
                 if !line.fromParent { Spacer(minLength: 0) }
             }
             .padding(.horizontal, 12)
+            if largeText && line.fromParent && line.delivery != .done {
+                deliveryMark.frame(maxWidth: .infinity, alignment: .trailing).padding(.horizontal, 12)
+            }
             if line.delivery == .failed {
                 Text(line.failure == .insufficientCredits
                      ? String(localized: "AI 服务余额不足，暂时无法代答。请联系孩子检查余额，或等孩子本人回复。")
@@ -493,7 +546,7 @@ private struct MessageRow: View {
                         }
                     }
                 }
-                .frame(width: 60, height: 60)
+                .frame(width: largeText ? nil : 60, height: largeText ? nil : 60)
             }
         }
     }

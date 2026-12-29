@@ -51,6 +51,14 @@ final class ChatModel: ObservableObject {
         if unpairedTest { defaults.removePersistentDomain(forName: testSuite) }
         pairingStore = PairingStore(defaults: defaults)
         if unpairedTest { return }
+        if rolePickerTest, isolated != nil, ProcessInfo.processInfo.arguments.contains("-uitest-large-chat") {
+            snapshot = ChatSnapshot()
+            snapshot.title = "Alex"
+            snapshot.lines = [Line(fromParent: true, text: "How was your day?", at: 1),
+                              Line(fromParent: false, text: "All good", at: 2)]
+            status = .online
+            return
+        }
         if rolePickerTest {
             if let pairing = pairingStore.load() { start(pairing) }
             return

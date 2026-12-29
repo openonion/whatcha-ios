@@ -133,6 +133,7 @@ struct FamilyConversationScreen: View {
                     .padding(.vertical, 12)
                     .disabled(busy)
                 Button(busy ? String(localized: "发送中…") : String(localized: "发送")) { Task { await send(parent: parent) } }
+                    .accessibilityIdentifier("send-message")
                     .buttonStyle(FamilyAction(.confirm, height: 44))
                     .fixedSize()
                     .disabled(busy || !(1...2000).contains(text.count))
