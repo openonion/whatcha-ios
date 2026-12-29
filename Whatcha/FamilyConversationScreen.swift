@@ -265,8 +265,8 @@ struct FamilyConversationScreen: View {
                     .id(voice.mediaID ?? message.id)
             }
             if let direct = message.direct { directMedia(direct, id: message.id) }
-            if message.direct == nil && message.voice == nil && !message.text.isEmpty && !(message.photo != nil && message.text == "[照片]") {
-                Text(message.text)
+            if message.direct == nil && message.voice == nil && !message.text.isEmpty && !(message.photo != nil && ChatAttachment.isPhotoPrompt(message.text)) {
+                Text(ChatAttachment.localizedText(message.text))
                     .modifier(FamilyMessageType())
                     .foregroundStyle(message.isMine ? FamilyDesign.ink : FamilyDesign.text)
                     .fixedSize(horizontal: false, vertical: true)

@@ -467,7 +467,7 @@ private struct MessageRow: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .foregroundStyle(line.fromParent ? FamilyDesign.ink : FamilyDesign.text)
                         .background(bubbleColor, in: RoundedRectangle(cornerRadius: 14))
-                        .accessibilityLabel(String(localized: "\(sender)：\(line.text)"))
+                        .accessibilityLabel(String(localized: "\(sender)：\(ChatAttachment.localizedText(line.text))"))
                         .accessibilityIdentifier(line.fromParent ? "parent-message" : (line.childSequence == nil ? "ai-reply" : "child-reply"))
                 }
                 .frame(maxWidth: largeText ? .infinity : (line.fromParent ? 330 : 270),
@@ -506,10 +506,10 @@ private struct MessageRow: View {
             Button(action: play) { Label(String(localized: "\(seconds) 秒"), image: "LuPlay") }
                 .buttonStyle(.plain).accessibilityHint("播放或停止语音")
         } else if !line.fromParent {
-            Button(action: play) { Text(line.text).multilineTextAlignment(.leading) }
+            Button(action: play) { Text(ChatAttachment.localizedText(line.text)).multilineTextAlignment(.leading) }
                 .buttonStyle(.plain).accessibilityHint("朗读或停止")
         } else {
-            Text(line.text)
+            Text(ChatAttachment.localizedText(line.text))
         }
     }
 
@@ -688,7 +688,7 @@ final class ChatMedia: ObservableObject {
                 self.error = String(localized: "无法播放这条语音。")
             }
         } else {
-            let utterance = AVSpeechUtterance(string: line.text)
+            let utterance = AVSpeechUtterance(string: ChatAttachment.localizedText(line.text))
             utterance.voice = AVSpeechSynthesisVoice(language: Bundle.main.preferredLocalizations.first == "en" ? "en-US" : "zh-CN")
             synthesizer.speak(utterance)
         }
