@@ -40,12 +40,17 @@ final class ChatModel: ObservableObject {
         status = .unpaired
         #if DEBUG
         let unpairedTest = ProcessInfo.processInfo.arguments.contains("-uitest-unpaired")
+        let rolePickerTest = ProcessInfo.processInfo.arguments.contains("-uitest-role-picker")
         let testSuite = "ai.openonion.whatcha.UITests"
         let defaults = isolated.flatMap { UserDefaults(suiteName: testSuite + "." + $0.uuidString) }
-            ?? (unpairedTest ? UserDefaults(suiteName: testSuite)! : .standard)
+            ?? ((unpairedTest || rolePickerTest) ? UserDefaults(suiteName: testSuite)! : .standard)
         if unpairedTest { defaults.removePersistentDomain(forName: testSuite) }
         pairingStore = PairingStore(defaults: defaults)
         if unpairedTest { return }
+        if rolePickerTest {
+            if let pairing = pairingStore.load() { start(pairing) }
+            return
+        }
         #else
         pairingStore = PairingStore()
         #endif

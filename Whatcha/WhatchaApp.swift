@@ -16,6 +16,8 @@ struct WhatchaApp: App {
         if ProcessInfo.processInfo.arguments.contains("-uitest-role-picker") {
             let defaults = UserDefaults(suiteName: "ai.openonion.whatcha.RolePickerTests")!
             defaults.removeObject(forKey: "familyRole")
+            UserDefaults(suiteName: "ai.openonion.whatcha.UITests")?
+                .removePersistentDomain(forName: "ai.openonion.whatcha.UITests")
             _role = AppStorage(wrappedValue: "", "familyRole", store: defaults)
             return
         }

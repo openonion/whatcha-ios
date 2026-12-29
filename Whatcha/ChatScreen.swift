@@ -271,8 +271,9 @@ struct ChatScreen: View {
                     }
                 } else {
                     Button { Task { await media.startRecording() } } label: {
-                        Label("录音", systemImage: "mic")
+                        Label(media.startingRecording ? "正在开始录音" : "录音", systemImage: "mic")
                     }
+                    .disabled(media.startingRecording)
                     PhotosPicker(selection: $selection, matching: .images) {
                         Label("照片", systemImage: "photo")
                     }
@@ -493,21 +494,82 @@ private struct MessageRow: View {
     }
 }
 
+enum AudioSessionGate {
+    struct Timeout: Error {}
+
+    static func withTimeout<T: Sendable>(
+        _ timeout: Duration,
+        operation: @escaping @Sendable () async throws -> T
+    ) async throws -> T {
+        try await withCheckedThrowingContinuation { continuation in
+            let lock = NSLock()
+            var resumed = false
+            func resume(_ result: Result<T, Error>) {
+                lock.lock()
+                defer { lock.unlock() }
+                guard !resumed else { return }
+                resumed = true
+                continuation.resume(with: result)
+            }
+            Task.detached {
+                do { resume(.success(try await operation())) }
+                catch { resume(.failure(error)) }
+            }
+            Task.detached {
+                try? await Task.sleep(for: timeout)
+                resume(.failure(Timeout()))
+            }
+        }
+    }
+
+    static func startRecorder(at url: URL, timeout: Duration = .seconds(3)) async throws -> AVAudioRecorder {
+        let box = try await withTimeout(timeout) {
+            try await Task.detached(priority: .userInitiated) {
+                let session = AVAudioSession.sharedInstance()
+                try session.setCategory(.playAndRecord, mode: .default, options: .defaultToSpeaker)
+                try session.setActive(true)
+                let recorder = try AVAudioRecorder(url: url, settings: [
+                    AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 16_000,
+                    AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 32_000
+                ])
+                guard recorder.record(forDuration: 30) else { throw CocoaError(.fileWriteUnknown) }
+                return RecorderBox(recorder)
+            }.value
+        }
+        return box.recorder
+    }
+
+    private struct RecorderBox: @unchecked Sendable {
+        let recorder: AVAudioRecorder
+        init(_ recorder: AVAudioRecorder) { self.recorder = recorder }
+    }
+
+    static func release(timeout: Duration = .seconds(2)) async {
+        _ = try? await withTimeout(timeout) {
+            try await Task.detached(priority: .utility) {
+                let session = AVAudioSession.sharedInstance()
+                try session.setActive(false, options: .notifyOthersOnDeactivation)
+                try session.setCategory(.playback, mode: .default)
+            }.value
+        }
+    }
+}
+
 @MainActor
 private final class ChatMedia: ObservableObject {
     @Published private(set) var recording = false
+    @Published private(set) var startingRecording = false
     @Published var error: String?
     private var recorder: AVAudioRecorder?
     private var audioPlayer: AVAudioPlayer?
     private let synthesizer = AVSpeechSynthesizer()
     private var playingID: UUID?
     private var started = Date()
-    private var requestingPermission = false
 
     func startRecording() async {
-        guard !recording, !requestingPermission else { return }
-        requestingPermission = true
-        defer { requestingPermission = false }
+        guard !recording, !startingRecording else { return }
+        startingRecording = true
+        defer { startingRecording = false }
         error = nil
         guard await AVAudioApplication.requestRecordPermission() else {
             error = "无法录音。请在设置中允许「在干嘛」使用麦克风。"
@@ -516,20 +578,13 @@ private final class ChatMedia: ObservableObject {
         stopPlayback()
         let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).m4a")
         do {
-            let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playAndRecord, mode: .default, options: .defaultToSpeaker)
-            try session.setActive(true)
-            let newRecorder = try AVAudioRecorder(url: url, settings: [
-                AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 16_000,
-                AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 32_000
-            ])
-            guard newRecorder.record(forDuration: 30) else { throw CocoaError(.fileWriteUnknown) }
+            let newRecorder = try await AudioSessionGate.startRecorder(at: url)
             recorder = newRecorder
             started = Date()
             recording = true
         } catch {
             try? FileManager.default.removeItem(at: url)
-            releaseAudioSession()
+            await AudioSessionGate.release()
             self.error = "录音未开始，请重试。"
         }
     }
@@ -556,12 +611,7 @@ private final class ChatMedia: ObservableObject {
         recorder?.stop()
         recorder = nil
         recording = false
-        releaseAudioSession()
-    }
-
-    private func releaseAudioSession() {
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
+        Task { await AudioSessionGate.release() }
     }
 
     func play(_ line: Line) {

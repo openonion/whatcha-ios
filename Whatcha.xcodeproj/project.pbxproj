@@ -38,6 +38,8 @@
 		EFCA88D518584AB82C8A7B70 /* LaunchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E31621978245BDB6A42028B1 /* LaunchTests.swift */; };
 		F0F85B1D619B54B0BC049A1A /* android-wire-vector.jsonl in Resources */ = {isa = PBXBuildFile; fileRef = 89F56219CE21459A70752F7B /* android-wire-vector.jsonl */; };
 		F591F9675C138519F39D277B /* AvatarTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F01F13D2A80961B50BEF2010 /* AvatarTests.swift */; };
+		A11D105E5510A001BA5E0001 /* AudioSessionGateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11D105E5510A001BA5E0002 /* AudioSessionGateTests.swift */; };
+		A11D105E5510A001BA5E0003 /* InstallPromptTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11D105E5510A001BA5E0004 /* InstallPromptTests.swift */; };
 		FED48E2A1358668A3652F6BE /* WhatchaCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 96EE7354A37A6BC75993386B /* WhatchaCore.framework */; };
 		F13AD540A8491DA90BA952A2 /* Pairing.swift in Sources */ = {isa = PBXBuildFile; fileRef = F13AD540A8491DA90BA952A1 /* Pairing.swift */; };
 		F13AD540A8491DA90BA952A4 /* PairingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F13AD540A8491DA90BA952A3 /* PairingTests.swift */; };
@@ -111,6 +113,8 @@
 		E13BCACD26869F7E3405EEB9 /* FamilyConversationScreen.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FamilyConversationScreen.swift; sourceTree = "<group>"; };
 		E31621978245BDB6A42028B1 /* LaunchTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LaunchTests.swift; sourceTree = "<group>"; };
 		F01F13D2A80961B50BEF2010 /* AvatarTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AvatarTests.swift; sourceTree = "<group>"; };
+		A11D105E5510A001BA5E0002 /* AudioSessionGateTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AudioSessionGateTests.swift; sourceTree = "<group>"; };
+		A11D105E5510A001BA5E0004 /* InstallPromptTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = InstallPromptTests.swift; sourceTree = "<group>"; };
 		F3F28F57173F887F88C50D2D /* Identity.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Identity.swift; sourceTree = "<group>"; };
 		FAE452D55E1CC974424654AF /* ConversationTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ConversationTests.swift; sourceTree = "<group>"; };
 		F13AD540A8491DA90BA952A1 /* Pairing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pairing.swift; sourceTree = "<group>"; };
@@ -170,6 +174,8 @@
 			isa = PBXGroup;
 			children = (
 				F01F13D2A80961B50BEF2010 /* AvatarTests.swift */,
+				A11D105E5510A001BA5E0002 /* AudioSessionGateTests.swift */,
+				A11D105E5510A001BA5E0004 /* InstallPromptTests.swift */,
 			);
 			name = WhatchaAppTests;
 			path = Tests/WhatchaAppTests;
@@ -511,6 +517,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				F591F9675C138519F39D277B /* AvatarTests.swift in Sources */,
+				A11D105E5510A001BA5E0001 /* AudioSessionGateTests.swift in Sources */,
+				A11D105E5510A001BA5E0003 /* InstallPromptTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

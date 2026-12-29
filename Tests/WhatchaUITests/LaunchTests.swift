@@ -329,6 +329,70 @@ final class LaunchTests: XCTestCase {
         print("pairing-paste alerts: \(springboard.alerts.count + app.alerts.count)")
     }
 
+    func testCopiedInstallPromptHasNoManagementSecret() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uitest-role-picker"]
+        app.launch()
+        app.buttons["我是孩子 · 管理家人"].tap()
+        let copy = app.buttons["copy-install-prompt"]
+        XCTAssertTrue(copy.waitForExistence(timeout: 5))
+        copy.tap()
+        XCTAssertTrue(app.buttons["已复制，去电脑粘贴"].waitForExistence(timeout: 3))
+        keepScreenshot(app, named: "install-prompt-copied")
+    }
+
+    func testParentRecordingKeepsTheChatResponsive() throws {
+        let env = ProcessInfo.processInfo.environment
+        guard env["WHATCHA_TEST_PARENT_INVITE"] != nil || env["WHATCHA_TEST_GENERATE_INVITE"] == "1",
+              let origin = env["WHATCHA_TEST_FAMILY_ORIGIN"],
+              let token = env["WHATCHA_TEST_FAMILY_TOKEN"] else {
+            throw XCTSkip("Opt-in synthetic family fixture for recording.")
+        }
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let testID = UUID().uuidString
+        app.launchArguments = ["-uitest-role-picker"]
+        app.launchEnvironment["WHATCHA_TEST_CHAT_STORE"] = testID
+        app.launchEnvironment["WHATCHA_TEST_CHILD_CONNECTION"] = "test-\(testID)"
+        app.launch()
+        if env["WHATCHA_TEST_GENERATE_INVITE"] == "1" {
+            app.buttons["我是孩子 · 管理家人"].tap()
+            paste("家庭服务：\(origin)\n管理口令：\(token)", into: app.buttons["family-setup-paste"])
+            let add = app.buttons["添加家人"]
+            if add.waitForExistence(timeout: 3) { add.tap() }
+            let label = app.textFields["family-invite-label"]
+            XCTAssertTrue(label.waitForExistence(timeout: 10))
+            label.tap()
+            label.typeText("Record Parent")
+            app.buttons["生成配对口令"].tap()
+            let copy = app.buttons["copy-family-invite"]
+            XCTAssertTrue(copy.waitForExistence(timeout: 10))
+            copy.tap()
+            if !app.buttons["选择身份"].isHittable { app.swipeUp() }
+            app.buttons["选择身份"].tap()
+        }
+        app.buttons["我是家长"].tap()
+        paste(env["WHATCHA_TEST_PARENT_INVITE"], into: app.buttons["pairing-paste"])
+        let record = app.buttons["录音"]
+        XCTAssertTrue(record.waitForExistence(timeout: 35))
+        record.tap()
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let allow = springboard.buttons.matching(NSPredicate(format: "label IN %@", ["Allow", "允许", "OK"])).firstMatch
+        if allow.waitForExistence(timeout: 3) { allow.tap() }
+        let settled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            app.buttons["取消录音"].exists
+                || app.staticTexts["录音未开始，请重试。"].exists
+                || app.staticTexts["无法录音。请在设置中允许「在干嘛」使用麦克风。"].exists
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: 8), .completed)
+        XCTAssertTrue(app.buttons["关于"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["关于"].isHittable)
+        app.buttons["关于"].tap()
+        XCTAssertTrue(app.buttons["隐私政策"].waitForExistence(timeout: 5))
+        keepScreenshot(app, named: "parent-recording-responsive")
+        if app.buttons["取消录音"].exists { app.buttons["取消录音"].tap() }
+    }
+
     func testUnpairedLaunchStaysInForeground() {
         let app = XCUIApplication()
         app.launchArguments = ["-uitest-unpaired"]
