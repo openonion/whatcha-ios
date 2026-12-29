@@ -120,7 +120,7 @@ struct ChatScreen: View {
                         }
                     }, onFailure: model.needsClipboardRetry)
                         .frame(maxWidth: largeText ? .infinity : 240)
-                        .frame(height: max(60, bodySize * 1.8))
+                        .frame(minHeight: max(60, bodySize * 1.8))
                     if let invitation, let name = Pairing.childName(in: invitation) {
                         Text(name).font(FamilyDesign.title)
                         Button("连接") {
@@ -159,10 +159,18 @@ struct ChatScreen: View {
 
     private var chat: some View {
         VStack(spacing: 0) {
-            Text(model.header)
+            VStack(spacing: 2) {
+                Text(largeText ? model.displayName : model.header)
+                    .font(FamilyDesign.title)
+                    .accessibilityIdentifier("chat-title")
+                if largeText && model.status == .connecting {
+                    Text("正在连接…").font(.caption).foregroundStyle(FamilyDesign.muted)
+                        .accessibilityIdentifier("chat-connecting")
+                }
+            }
+                .lineLimit(nil)
                 .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("chat-title")
-                .font(FamilyDesign.title)
+                .layoutPriority(1)
                 .frame(maxWidth: .infinity, minHeight: 60)
                 .padding(.leading, 16).padding(.trailing, 60)
                 .padding(.vertical, 4)
@@ -393,7 +401,12 @@ struct FamilyPasteControl: UIViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: UIPasteControl, context: Context) -> CGSize? {
-        proposal.replacingUnspecifiedDimensions(by: CGSize(width: 240, height: 72))
+        // Keep the system paste action and allow its localized label to grow with Larger Text.
+        let intrinsic = uiView.intrinsicContentSize
+        let width = proposal.width ?? 240
+        let height = proposal.height ?? 0
+        return CGSize(width: width.isFinite ? width : max(240, intrinsic.width),
+                      height: max(48, intrinsic.height, height.isFinite ? height : 0))
     }
 
     final class Recipient: UIResponder {
@@ -530,8 +543,10 @@ private struct MessageRow: View {
             HStack {
                 ProgressView().accessibilityHidden(true)
                 Text(line.delivery == .queued ? String(localized: "待发送") : String(localized: "等回复"))
-                    .font(.caption).fixedSize(horizontal: false, vertical: true)
+                    .font(.caption).lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+                    .layoutPriority(1)
                     .foregroundStyle(FamilyDesign.muted)
+                    .accessibilityIdentifier("parent-delivery")
             }
         }
     }

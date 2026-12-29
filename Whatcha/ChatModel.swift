@@ -57,7 +57,12 @@ final class ChatModel: ObservableObject {
             snapshot.title = "Alex"
             snapshot.lines = [Line(fromParent: true, text: "How was your day?", at: 1),
                               Line(fromParent: false, text: "All good", at: 2)]
-            status = .online
+            if ProcessInfo.processInfo.arguments.contains("-uitest-reconnecting") {
+                snapshot.lines = [Line(fromParent: true, text: "Hi", at: 1, delivery: .queued)]
+                status = .connecting
+            } else {
+                status = .online
+            }
             return
         }
         if rolePickerTest {
