@@ -62,7 +62,13 @@ public struct AgentProtocol {
             return LinkUpdate(event: (frame["name"] as? String).map(LinkEvent.profile))
         case "PING": return LinkUpdate(outgoing: wire.pong())
         case "OUTPUT": return LinkUpdate(event: .reply(frame["result"] as? String ?? ""))
-        case "ERROR": return error(frame["message"] as? String ?? "")
+        case "ERROR":
+            for key in ["code", "status", "status_code"] {
+                if frame[key] as? Int == 402 || frame[key] as? String == "402" {
+                    return error("Insufficient credits")
+                }
+            }
+            return error(frame["message"] as? String ?? "")
         default: return LinkUpdate()
         }
     }

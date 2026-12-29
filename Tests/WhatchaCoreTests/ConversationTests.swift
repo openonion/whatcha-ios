@@ -126,3 +126,21 @@ final class ConversationTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode([Line].self, from: JSONEncoder().encode(lines)), lines)
     }
 }
+
+extension ConversationTests {
+    func testCreditFailureStoresOnlyReasonAndClearsOnDirectReplyInEitherOrder() throws {
+        let question = asked(.sent)
+        let failed = [question].failOldest("HTTP 402 private-provider-details")
+        XCTAssertEqual(failed.first?.failure, .insufficientCredits)
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(failed), as: UTF8.self).contains("private-provider"))
+        XCTAssertNil(failed.retry(failed[0]).first?.failure)
+        let reply = ChildMessage(id: UUID(), sequence: 1, text: "Here", at: 5)
+        let later = Line(fromParent: true, text: "Next", at: 6, delivery: .failed)
+        let answered = (failed + [later]).addingChildMessages([reply])
+        XCTAssertEqual(answered.map(\.delivery), [.done, .done, .failed])
+        XCTAssertNil(answered.first?.failure)
+        let lateError = [question].addingChildMessages([reply]).failOldest("Insufficient credits")
+        XCTAssertEqual(lateError.first?.delivery, .done)
+        XCTAssertNil([question].failOldest("HTTP 500").first?.failure)
+    }
+}

@@ -414,7 +414,9 @@ private struct MessageRow: View {
             }
             .padding(.horizontal, 12)
             if line.delivery == .failed {
-                Text(NSLocalizedString(agentFailed, comment: ""))
+                Text(line.failure == .insufficientCredits
+                     ? String(localized: "AI 服务余额不足，暂时无法代答。请联系孩子检查余额，或等孩子本人回复。")
+                     : NSLocalizedString(agentFailed, comment: ""))
                     .font(.system(size: bodySize * 0.75))
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
