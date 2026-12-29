@@ -160,6 +160,15 @@ extension ReleaseTests {
         XCTAssertNil(FamilyConnection.restore(Data(#"{"url":"https://family.invalid","token":"old"}"#.utf8), receipt: receipt))
     }
 
+    func testReadMarkerTracksParentTurnsAcrossSessionsAndIgnoresAIReplies() {
+        let first = FamilyConversation.Message(id: "msg-1", sender: "user", text: "Hello", at: 1, sessionID: "first")
+        let ai = FamilyConversation.Message(id: "msg-2", sender: "agent", text: "Hi", at: 2)
+        let next = FamilyConversation.Message(id: "msg-1", sender: "user", text: "Hello", at: 3, sessionID: "next")
+        XCTAssertNil(FamilyConversation.lastParent(in: [ai]))
+        XCTAssertEqual(FamilyConversation.lastParent(in: [first, ai]), first)
+        XCTAssertEqual(FamilyConversation.lastParent(in: [first, ai, next]), next)
+    }
+
     func testParentMessageCountIncludesAIAnsweredQuestionsWithoutCountingTheAI() throws {
         let overview = try JSONDecoder().decode(FamilyOverview.self, from: Data("""
         {"members":[],"handoffs":[],"conversations":[

@@ -188,6 +188,8 @@ final class LaunchTests: XCTestCase {
         childDraft.typeText(reply)
         app.buttons["send-message"].tap()
         XCTAssertTrue(app.staticTexts[reply].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 3))
+        assertVisibleReply(app.staticTexts[reply], above: childDraft)
         keepScreenshot(app, named: "child-sprint-reply")
         app.navigationBars.buttons.firstMatch.tap()
         let preview = app.descendants(matching: .any).matching(NSPredicate(

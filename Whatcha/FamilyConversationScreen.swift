@@ -6,6 +6,7 @@ import WhatchaCore
 struct FamilyConversationScreen: View {
     let connection: FamilyConnection
     let conversation: FamilyConversation
+    let onRead: (FamilyConversation.Message) -> Void
     let onDirect: (String, FamilyMember.Direct) -> Void
     @StateObject private var media = ChatMedia()
     @State private var selection: PhotosPickerItem?
@@ -72,6 +73,8 @@ struct FamilyConversationScreen: View {
 
     var body: some View {
         let timeline = messages
+        let visibleParent = readingLatest && scenePhase == .active
+            ? FamilyConversation.lastParent(in: hostMessages ?? conversation.messages) : nil
         VStack(spacing: 0) {
             if loadError {
                 Button("消息更新失败，点此重试") { Task { await refresh() } }
@@ -110,6 +113,13 @@ struct FamilyConversationScreen: View {
         .background(FamilyDesign.paper.ignoresSafeArea())
         .navigationTitle(conversation.label)
         .navigationBarTitleDisplayMode(.inline)
+        .task(id: visibleParent) {
+            guard let visibleParent else { return }
+            // Do not mark a background refresh or a glance during navigation.
+            do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+            guard !Task.isCancelled else { return }
+            onRead(visibleParent)
+        }
         .onDisappear { media.cancelRecording() }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { media.cancelRecording() }
@@ -203,7 +213,11 @@ struct FamilyConversationScreen: View {
                     .padding(.leading, 12)
                     .padding(.vertical, 12)
                     .disabled(busy || media.recording || media.startingRecording || selection != nil || attachment != nil)
-                Button { Task { await send(parent: parent) } } label: {
+                Button {
+                    typing = false
+                    readingLatest = true
+                    Task { await send(parent: parent) }
+                } label: {
                     if typeSize.isAccessibilitySize { Image("LuArrowUp") }
                     else { Text(busy ? String(localized: "发送中…") : String(localized: "发送")) }
                 }

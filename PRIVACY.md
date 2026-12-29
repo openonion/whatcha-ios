@@ -15,7 +15,7 @@ Whatcha lets family members pair and exchange messages. The child can send a rep
 - The phone's own Ed25519 signing key, created when you first open parent mode and kept in the iOS Keychain on this device only.
 - Photos and recordings you choose to send are kept with the conversation. The child-side administrator connection is saved in the iOS Keychain on that device only.
 
-iOS may include the conversation and the pairing in your device backup. Deleting the app removes local conversations and pairing information. iOS may retain Keychain items. A fresh installation cannot reopen the admin connection without a new local receipt, which is excluded from backups. The offline demo uses no family service and is cleared when closed.
+iOS may include the conversation and the pairing in your device backup. Deleting the app removes local conversations and pairing information. iOS may retain Keychain items. A fresh installation cannot reopen the admin connection without a new local receipt, which is excluded from backups. The child dashboard stores local read markers without message bodies and clears them on disconnect or deletion. The offline demo uses no family service and is cleared when closed.
 
 Disconnecting the child phone leaves parent pairings and server history intact. In child settings, hold to confirm Delete family data to revoke regular family invitations and pairings and remove their server conversations, media, direct replies, requests and notification registrations. The app clears the local admin connection and pending child messages. The service retains address fingerprints to enforce revocation. This does not erase other phones’ copies, backups, operator credentials, shared notes or third-party records.
 
@@ -52,7 +52,7 @@ Questions or requests: open an issue at https://github.com/openonion/whatcha-ios
 - 手机自己的 Ed25519 签名密钥，首次打开家长端时生成，只保存在这台设备的 iOS 钥匙串里。
 - 选中并发送的照片和录音随会话一起保存在本机。孩子端的管理员连接仅保存在本机 iOS 钥匙串。
 
-iOS 可能把对话和配对放进设备备份。删除 App 会清除本机的对话和配对信息。iOS 可能保留钥匙串项目，但管理连接需要本次安装独有且不参与备份的本机凭据，重装后不能自动恢复。演示家庭不连接家庭服务，关闭后清空。
+iOS 可能把对话和配对放进设备备份。删除 App 会清除本机的对话和配对信息。iOS 可能保留钥匙串项目，但管理连接需要本次安装独有且不参与备份的本机凭据，重装后不能自动恢复。孩子端在本机记录已读标记，不保存留言正文到偏好设置。退出管理或删除家庭数据时清除标记。演示家庭不连接家庭服务，关闭后清空。
 
 仅退出孩子端不会解除家长配对，也不会删除服务端历史。在孩子端设置中选择「删除家庭数据」并长按确认，可撤销普通家人邀请和配对，删除家庭服务上相应的会话、媒体、本人回复、转告和提醒登记，同时清除本机管理连接及待发送的孩子留言。服务保留地址指纹，以阻止已撤销的设备访问。其他手机的副本、备份、服务配置凭据、共享笔记及第三方记录不受影响。
 

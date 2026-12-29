@@ -55,6 +55,12 @@ struct FamilyConversation: Decodable, Identifiable, Hashable {
     let messages: [Message]
     let parent: String?
 
+    // Only parent turns affect unread state. The session and media revision
+    // distinguish reused message slots, including a failed current prompt.
+    static func lastParent(in messages: [Message]) -> Message? {
+        messages.last { $0.sender == "user" }
+    }
+
     func directPreview(saved: FamilyMember.Direct?, recent: FamilyMember.Direct?) -> String? {
         guard let reply = [saved, recent].compactMap({ $0 }).max(by: { $0.at < $1.at }) else { return nil }
         if let last = messages.last, (last.at ?? Int64.max) > reply.at { return nil }
