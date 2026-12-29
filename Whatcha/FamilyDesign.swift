@@ -97,7 +97,9 @@ struct FamilyEntry: View {
                         .buttonStyle(FamilyAction(.start))
                     Button("我是孩子", action: child)
                         .buttonStyle(FamilyAction(.secondary))
+                        .padding(.horizontal, 8)
                         .padding(.top, 16)
+                    FamilyDemoLink().padding(.horizontal, 8).padding(.top, 16)
                     FamilyPrivacy()
                         .padding(.top, 16)
                 }
@@ -230,5 +232,98 @@ struct FamilyHold: View {
             .background(.regularMaterial)
         }
         .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+    }
+}
+
+struct FamilyDemoLink: View {
+    @State private var showing = false
+    var body: some View {
+        Button("体验演示家庭") { showing = true }
+            .buttonStyle(FamilyAction(.secondary))
+            .accessibilityIdentifier("open-demo-family")
+            .fullScreenCover(isPresented: $showing) { FamilyDemo() }
+    }
+}
+
+/// No FamilyConnection, identity, clipboard or persistent store. Both sides of
+/// the simulated invitation and chat live only for the lifetime of this view.
+private struct FamilyDemo: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var invited = false
+    @State private var paired = false
+    @State private var asParent = false
+    @State private var draft = ""
+    private struct Line: Identifiable {
+        let id = UUID()
+        let parent: Bool
+        let text: String
+    }
+    @State private var lines = [Line(parent: true, text: String(localized: "今晚一起吃饭吗？"))]
+    private var message: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        NavigationStack {
+            ScrollViewReader { reader in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text("只在这部手机上模拟邀请和聊天。不会联系真实家人，退出后清空。")
+                            .foregroundStyle(FamilyDesign.muted)
+                        if paired {
+                            Picker("选择身份", selection: $asParent) {
+                                Text("我是孩子").tag(false)
+                                Text("我是家长").tag(true)
+                            }.pickerStyle(.menu).accessibilityIdentifier("demo-role")
+                            ForEach(lines) { line in
+                                let mine = asParent == line.parent
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text(line.parent ? String(localized: "妈妈") : String(localized: "小雨")).font(.caption)
+                                    Text(verbatim: line.text).modifier(FamilyMessageType())
+                                }
+                                .padding(16).foregroundStyle(mine ? FamilyDesign.ink : FamilyDesign.text)
+                                .background(mine ? FamilyDesign.green : FamilyDesign.surface, in: RoundedRectangle(cornerRadius: 20))
+                                .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
+                                .id(line.id)
+                            }
+                        } else {
+                            Text("以小雨的身份邀请妈妈，再替妈妈接受邀请。").font(FamilyDesign.title)
+                            if invited {
+                                Text("妈妈的演示邀请已生成，仅本次体验有效。")
+                                Button("代妈妈接受邀请") { paired = true }
+                                    .buttonStyle(FamilyAction(.confirm)).accessibilityIdentifier("demo-accept")
+                            } else {
+                                Button("邀请妈妈") { invited = true }
+                                    .buttonStyle(FamilyAction(.start)).accessibilityIdentifier("demo-invite")
+                            }
+                        }
+                    }.padding(20)
+                }
+                .onChange(of: lines.count) { _, _ in
+                    if let last = lines.last { reader.scrollTo(last.id, anchor: .bottom) }
+                }
+                .safeAreaInset(edge: .bottom) {
+                    if paired {
+                        HStack {
+                            TextField("写留言", text: $draft, axis: .vertical)
+                                .lineLimit(1...2).accessibilityIdentifier("demo-message")
+                            Button("发送") {
+                                guard !message.isEmpty else { return }
+                                lines.append(Line(parent: asParent, text: message))
+                                draft = ""
+                            }.buttonStyle(.borderless).disabled(message.isEmpty)
+                                .frame(minHeight: 48).accessibilityIdentifier("demo-send")
+                        }.padding(.horizontal, 16).background(FamilyDesign.surface)
+                    }
+                }
+            }
+            .background(FamilyDesign.paper)
+            .navigationTitle("演示家庭")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("关闭") { dismiss() }.accessibilityIdentifier("demo-close")
+                }
+            }
+        }
+        .foregroundStyle(FamilyDesign.text)
     }
 }
