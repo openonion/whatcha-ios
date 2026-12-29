@@ -146,3 +146,29 @@ extension ReleaseTests {
         ])
     }
 }
+
+extension ReleaseTests {
+    func testAdminConnectionRequiresReceiptFromThisInstallation() throws {
+        let id = UUID()
+        let record = Data("""
+        {"receipt":"\(id.uuidString)","connection":{"url":"https://family.invalid","token":"fake"}}
+        """.utf8)
+        XCTAssertNil(FamilyConnection.restore(record, receipt: nil))
+        XCTAssertNil(FamilyConnection.restore(record, receipt: Data(UUID().uuidString.utf8)))
+        let receipt = Data(id.uuidString.utf8)
+        XCTAssertEqual(FamilyConnection.restore(record, receipt: receipt)?.token, "fake")
+        XCTAssertNil(FamilyConnection.restore(Data(#"{"url":"https://family.invalid","token":"old"}"#.utf8), receipt: receipt))
+    }
+
+    func testParentMessageCountIncludesAIAnsweredQuestionsWithoutCountingTheAI() throws {
+        let overview = try JSONDecoder().decode(FamilyOverview.self, from: Data("""
+        {"members":[],"handoffs":[],"conversations":[
+          {"id":"older","label":"Mom","messages":[{"id":"m","sender":"user","text":"Home?"},
+          {"id":"a","sender":"agent","text":"Yes"}]},
+          {"id":"today","label":"Dad","messages":[{"id":"current-prompt","sender":"user","text":"Photo","hasPhoto":true}]}
+        ]}
+        """.utf8))
+        XCTAssertEqual(overview.parentMessageCount, 2)
+        XCTAssertEqual(overview.handoffs?.count, 0)
+    }
+}
