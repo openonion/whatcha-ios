@@ -29,13 +29,14 @@ struct FamilyConversationScreen: View {
         let sender: String
         let text: String
         let at: Int64?
+        var photo: FamilyConversation.Message?
         var isMine: Bool { !id.hasPrefix("host-") }
     }
 
     private var messages: [DisplayMessage] {
         let host = (hostMessages ?? conversation.messages).map {
-            DisplayMessage(id: "host-\($0.id)", sender: $0.sender == "user" ? conversation.label : String(localized: "AI 代答"),
-                           text: $0.text, at: $0.at)
+            DisplayMessage(id: "host-\($0.sessionID ?? conversation.id)-\($0.id)", sender: $0.sender == "user" ? conversation.label : String(localized: "AI 代答"),
+                           text: $0.text, at: $0.at, photo: $0.hasPhoto == true ? $0 : nil)
         }
         let sent = manual.map {
             DisplayMessage(id: $0.id.uuidString.lowercased(), sender: String(localized: "我"), text: $0.text, at: $0.at)
@@ -150,14 +151,19 @@ struct FamilyConversationScreen: View {
         VStack(alignment: message.isMine ? .trailing : .leading, spacing: 6) {
             Text(message.sender).font(.subheadline.weight(.medium))
                 .foregroundStyle(FamilyDesign.muted)
-            Text(message.text)
-                .foregroundStyle(message.isMine ? FamilyDesign.primaryLabel : FamilyDesign.text)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-                .background(message.isMine ? FamilyDesign.text : FamilyDesign.surface,
-                            in: RoundedRectangle(cornerRadius: 20))
-                .overlay { RoundedRectangle(cornerRadius: 20).strokeBorder(FamilyDesign.border) }
+            if let photo = message.photo {
+                FamilyPhoto(connection: connection, session: photo.sessionID ?? conversation.id, message: photo.id)
+            }
+            if !message.text.isEmpty && !(message.photo != nil && message.text == "[照片]") {
+                Text(message.text)
+                    .foregroundStyle(message.isMine ? FamilyDesign.primaryLabel : FamilyDesign.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                    .background(message.isMine ? FamilyDesign.text : FamilyDesign.surface,
+                                in: RoundedRectangle(cornerRadius: 20))
+                    .overlay { RoundedRectangle(cornerRadius: 20).strokeBorder(FamilyDesign.border) }
+            }
         }
         .padding(message.isMine ? .leading : .trailing, 32)
         .frame(maxWidth: .infinity, alignment: message.isMine ? .trailing : .leading)
@@ -167,6 +173,15 @@ struct FamilyConversationScreen: View {
         guard !loading, let parent = conversation.parent else { return }
         loading = true
         defer { loading = false }
+        do {
+            let latest: FamilyOverview = try await connection.request("family")
+            guard !Task.isCancelled else { return }
+            hostMessages = latest.threads.first { $0.parent == parent }?.messages ?? []
+            loadError = false
+        } catch {
+            if Task.isCancelled { return }
+            loadError = true
+        }
         do {
             var received: [ChildMessage] = []
             var after: Int64 = 0
@@ -178,13 +193,8 @@ struct FamilyConversationScreen: View {
                 guard page.messages.count == 100, let next = page.messages.last?.sequence, next > after else { break }
                 after = next
             }
-            let latest: FamilyOverview = try await connection.request("family")
             if !Task.isCancelled {
-                loadError = false
                 manual = received
-                hostMessages = latest.conversations.first { $0.id == conversation.id }?.messages
-                    ?? latest.conversations.first { $0.parent == parent }?.messages
-                    ?? []
             }
         } catch {
             if !Task.isCancelled { loadError = true }
@@ -226,6 +236,46 @@ struct FamilyConversationScreen: View {
             await refresh()
         } catch {
             self.error = String(localized: "未能确认发送，请点「发送」重试。")
+        }
+    }
+}
+
+private struct FamilyPhoto: View {
+    struct Response: Decodable { let photo: Data }
+    let connection: FamilyConnection
+    let session: String
+    let message: String
+    @State private var image: UIImage?
+    @State private var failed = false
+    @State private var attempt = 0
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(uiImage: image).resizable().scaledToFit()
+                    .frame(maxWidth: 280, maxHeight: 340)
+                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                    .accessibilityLabel("照片")
+                    .accessibilityIdentifier("family-photo")
+            } else if failed {
+                Button("照片加载失败，点此重试") { attempt += 1 }
+                    .frame(minHeight: 44)
+            } else {
+                ProgressView().frame(height: 100)
+            }
+        }
+        .task(id: attempt) {
+            guard image == nil else { return }
+            failed = false
+            do {
+                let response: Response = try await connection.request("family/photo", query: [
+                    .init(name: "session", value: session), .init(name: "id", value: message)
+                ])
+                guard let photo = UIImage(data: response.photo) else { throw URLError(.cannotDecodeContentData) }
+                image = photo
+            } catch {
+                if !Task.isCancelled { failed = true }
+            }
         }
     }
 }

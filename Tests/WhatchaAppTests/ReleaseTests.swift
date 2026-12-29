@@ -74,3 +74,20 @@ extension ReleaseTests {
         XCTAssertEqual(rows.compactMap { $0.pending?.id }, ["latest"])
     }
 }
+
+extension ReleaseTests {
+    func testParentHistorySurvivesSessionChangeAndScopesPhotoIDs() throws {
+        let data = Data("""
+        {"members":[],"conversations":[
+          {"id":"new","parent":"p","label":"Parent","messages":[{"id":"1","sender":"user","text":"Photo","hasPhoto":true}]},
+          {"id":"other","parent":"q","label":"Parent","messages":[]},
+          {"id":"old","parent":"p","label":"Parent","messages":[{"id":"1","sender":"user","text":"Question"}]}
+        ]}
+        """.utf8)
+        let threads = try JSONDecoder().decode(FamilyOverview.self, from: data).threads
+        XCTAssertEqual(threads.count, 2)
+        XCTAssertEqual(threads.first?.messages.map(\.text), ["Question", "Photo"])
+        XCTAssertEqual(threads.first?.messages.last?.sessionID, "new")
+        XCTAssertEqual(threads.first?.messages.last?.hasPhoto, true)
+    }
+}

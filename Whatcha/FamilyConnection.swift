@@ -31,6 +31,8 @@ struct FamilyConversation: Decodable, Identifiable, Hashable {
         let sender: String
         let text: String
         let at: Int64?
+        var hasPhoto: Bool?
+        var sessionID: String?
     }
 
     let id: String
@@ -43,6 +45,25 @@ struct FamilyOverview: Decodable {
     let members: [FamilyMember]
     let conversations: [FamilyConversation]
     var handoffs: [Handoff]?
+
+    // The Host returns newest sessions first. A phone can reconnect with a
+    // new session ID while the child still has the previous conversation open.
+    var threads: [FamilyConversation] {
+        var seen = Set<String>()
+        return conversations.compactMap { conversation in
+            guard let parent = conversation.parent else { return conversation }
+            guard seen.insert(parent).inserted else { return nil }
+            let messages = conversations.reversed().filter { $0.parent == parent }.flatMap { session in
+                session.messages.map { message in
+                    var scoped = message
+                    scoped.sessionID = session.id
+                    return scoped
+                }
+            }
+            return FamilyConversation(id: conversation.id, label: conversation.label,
+                                      messages: messages, parent: parent)
+        }
+    }
 
     struct Handoff: Decodable, Identifiable {
         let id: Int64

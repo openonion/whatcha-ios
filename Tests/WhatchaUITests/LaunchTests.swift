@@ -126,6 +126,7 @@ final class LaunchTests: XCTestCase {
         XCTAssertTrue(family.waitForExistence(timeout: 15))
         keepScreenshot(app, named: "family-inbox")
         family.tap()
+        XCTAssertTrue(app.staticTexts["What were you working on this morning?"].waitForExistence(timeout: 7))
         let childDraft = app.descendants(matching: .any).matching(identifier: "child-draft").firstMatch
         XCTAssertTrue(childDraft.waitForExistence(timeout: 7))
         childDraft.tap()
