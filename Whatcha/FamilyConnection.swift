@@ -63,7 +63,8 @@ struct FamilyConversation: Decodable, Identifiable, Hashable {
 
     func directPreview(saved: FamilyMember.Direct?, recent: FamilyMember.Direct?) -> String? {
         guard let reply = [saved, recent].compactMap({ $0 }).max(by: { $0.at < $1.at }) else { return nil }
-        if let last = messages.last, (last.at ?? Int64.max) > reply.at { return nil }
+        // An undated Host row cannot establish that it followed the child’s reply.
+        if messages.contains(where: { ($0.at ?? Int64.min) > reply.at }) { return nil }
         return reply.text
     }
 }

@@ -27,9 +27,20 @@ public enum ChatAttachment: Codable, Equatable {
     case photo(Data)
     case voice(Data, seconds: Int)
 
+    // Stored conversations and older family services use the Chinese token.
+    public static func isPhotoPrompt(_ text: String) -> Bool {
+        text == "[照片]" || text == "[Photo]"
+    }
+
+    public static func localizedText(_ text: String, photoPrompt: String = NSLocalizedString(
+        "[照片]", comment: "Photo message placeholder"
+    )) -> String {
+        isPhotoPrompt(text) ? photoPrompt : text
+    }
+
     public var prompt: String {
         switch self {
-        case .photo: "[照片]"
+        case .photo: Self.localizedText("[照片]")
         case .voice(_, let seconds): "[语音 \(seconds)秒]"
         }
     }

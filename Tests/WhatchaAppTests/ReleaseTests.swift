@@ -116,6 +116,18 @@ extension ReleaseTests {
         XCTAssertEqual(host.directPreview(saved: saved, recent: .init(text: "Bye", at: 30)), "Bye")
     }
 
+    func testUndatedHostRowsDoNotHideRepliesOrEraseKnownOrdering() {
+        let unknown = FamilyConversation.Message(id: "current-prompt", sender: "user", text: "Hi", at: nil)
+        let reply = FamilyMember.Direct(text: "On my way", at: 20)
+        let thread = FamilyConversation(id: "1", label: "Mom", messages: [unknown], parent: "p")
+        XCTAssertEqual(thread.directPreview(saved: reply, recent: nil), reply.text)
+        XCTAssertEqual(thread.directPreview(saved: nil, recent: reply), reply.text)
+        let later = FamilyConversation(id: "1", label: "Mom", messages: [
+            .init(id: "msg-1", sender: "user", text: "Where?", at: 21), unknown
+        ], parent: "p")
+        XCTAssertNil(later.directPreview(saved: reply, recent: nil))
+    }
+
     func testReminderToggleIsAvailableAfterFailure() {
         XCTAssertTrue(ReminderState.asking.busy)
         XCTAssertTrue(ReminderState.registering.busy)

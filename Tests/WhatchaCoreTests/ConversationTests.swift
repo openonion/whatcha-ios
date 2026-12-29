@@ -2,6 +2,14 @@ import XCTest
 @testable import WhatchaCore
 
 final class ConversationTests: XCTestCase {
+    func testLegacyAndEnglishPhotoTokensFollowTheReaderLanguage() {
+        for token in ["[照片]", "[Photo]"] {
+            XCTAssertEqual(ChatAttachment.localizedText(token, photoPrompt: "[Photo]"), "[Photo]")
+            XCTAssertEqual(ChatAttachment.localizedText(token, photoPrompt: "[照片]"), "[照片]")
+        }
+        XCTAssertEqual(ChatAttachment.localizedText("Look [照片]", photoPrompt: "[Photo]"), "Look [照片]")
+    }
+
     func testDirectAttachmentsSurviveReplayAndStorage() throws {
         let payload = """
         {"messages":[
