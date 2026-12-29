@@ -56,7 +56,7 @@ final class LaunchTests: XCTestCase {
         draft.tap()
         let reply = "Reply \(UUID().uuidString.prefix(8))"
         draft.typeText(reply)
-        app.buttons["Send"].tap()
+        app.buttons["send-message"].tap()
         XCTAssertTrue(app.staticTexts[reply].waitForExistence(timeout: 10))
         keepScreenshot(app, named: "child-direct-reply")
         app.navigationBars.buttons.firstMatch.tap()
@@ -106,7 +106,7 @@ final class LaunchTests: XCTestCase {
         XCTAssertTrue(composer.waitForExistence(timeout: 35))
         composer.tap()
         composer.typeText("What were you working on this morning?")
-        app.buttons["Send"].tap()
+        app.buttons["send-message"].tap()
         let ai = app.descendants(matching: .any).matching(NSPredicate(
             format: "identifier == %@ AND label CONTAINS %@", "ai-reply", "库存"
         )).firstMatch
@@ -132,7 +132,7 @@ final class LaunchTests: XCTestCase {
         childDraft.tap()
         let reply = "Reply \(testID.prefix(8))"
         childDraft.typeText(reply)
-        app.buttons["Send"].tap()
+        app.buttons["send-message"].tap()
         XCTAssertTrue(app.staticTexts[reply].waitForExistence(timeout: 10))
         keepScreenshot(app, named: "child-sprint-reply")
         app.navigationBars.buttons.firstMatch.tap()
@@ -266,13 +266,13 @@ final class LaunchTests: XCTestCase {
         XCTAssertTrue(composer.waitForExistence(timeout: 30))
         composer.tap()
         composer.typeText("在干嘛")
-        app.buttons["Send"].tap()
+        app.buttons["send-message"].tap()
         let firstAnswer = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "今天我在图书馆整理读书笔记")).firstMatch
         XCTAssertTrue(firstAnswer.waitForExistence(timeout: 30))
         keepScreenshot(app, named: "physical-first-reply")
         composer.tap()
         composer.typeText("最近怎么样？")
-        app.buttons["Send"].tap()
+        app.buttons["send-message"].tap()
         let secondAnswer = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "这是小乐的演示回复")).firstMatch
         XCTAssertTrue(secondAnswer.waitForExistence(timeout: 30))
         keepScreenshot(app, named: "physical-second-reply")
@@ -418,5 +418,31 @@ final class LaunchTests: XCTestCase {
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.lifetime = .keepAlways
         add(screenshot)
+    }
+}
+
+extension LaunchTests {
+    func testParentChatAtLargestDynamicType() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uitest-role-picker", "-uitest-large-chat", "-AppleLanguages", "(en)",
+                               "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launchEnvironment["WHATCHA_TEST_CHAT_STORE"] = UUID().uuidString
+        app.launch()
+        app.buttons["I’m a parent"].tap()
+        let field = app.descendants(matching: .any)["parent-draft"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        let reply = app.descendants(matching: .any)["ai-reply"]
+        XCTAssertTrue(reply.waitForExistence(timeout: 5))
+        let record = app.buttons["record-message"]
+        XCTAssertTrue(record.isHittable)
+        XCTAssertLessThanOrEqual(reply.frame.maxY, record.frame.minY)
+        XCTAssertLessThanOrEqual(record.frame.maxY, field.frame.minY)
+        field.tap()
+        field.typeText("Thanks")
+        let send = app.buttons["send-message"]
+        XCTAssertTrue(send.waitForExistence(timeout: 4))
+        XCTAssertTrue(send.isHittable)
+        XCTAssertLessThanOrEqual(field.frame.maxX, send.frame.minX)
+        keepScreenshot(app, named: "parent-largest-text")
     }
 }
