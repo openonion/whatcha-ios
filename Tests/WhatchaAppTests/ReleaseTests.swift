@@ -1,9 +1,20 @@
 import Security
+import UIKit
+import SwiftUI
 import XCTest
 import WhatchaCore
 @testable import Whatcha
 
 final class ReleaseTests: XCTestCase {
+    @MainActor func testParentChatColorsFollowAppearance() {
+        let light = UITraitCollection(userInterfaceStyle: .light)
+        let dark = UITraitCollection(userInterfaceStyle: .dark)
+        for role in [FamilyDesign.paper, FamilyDesign.surface, FamilyDesign.well, FamilyDesign.text] {
+            let color = UIColor(role)
+            XCTAssertNotEqual(color.resolvedColor(with: light), color.resolvedColor(with: dark))
+        }
+    }
+
     func testLockedKeychainDoesNotCreateAReplacementIdentity() {
         XCTAssertThrowsError(try Identity.loadFromKeychain(read: { _, _ in errSecInteractionNotAllowed },
             write: { _ in XCTFail("Unexpected write"); return errSecSuccess })) {

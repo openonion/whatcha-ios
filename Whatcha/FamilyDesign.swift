@@ -48,6 +48,7 @@ struct FamilyAction: ButtonStyle {
         return configuration.label
             .transaction { $0.animation = nil }
             .font(FamilyDesign.button)
+            .lineLimit(nil)
             .fixedSize(horizontal: false, vertical: true)
             .multilineTextAlignment(.center)
             .foregroundStyle(label)
@@ -87,7 +88,6 @@ struct FamilyEntry: View {
                         .buttonStyle(FamilyAction(.start))
                     Button("我是孩子", action: child)
                         .buttonStyle(FamilyAction(.secondary))
-                        .padding(.horizontal, 12)
                         .padding(.top, 16)
                     FamilyPrivacy()
                         .padding(.top, 16)

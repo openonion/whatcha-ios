@@ -135,7 +135,7 @@ struct FamilyAdminScreen: View {
                                        onPaste: useManagementInvite, onFailure: {
                         error = String(localized: "没能读取管理邀请，请重新复制后再粘贴。")
                     })
-                    .frame(maxWidth: .infinity).frame(height: pasteHeight)
+                    .frame(maxWidth: .infinity).frame(minHeight: pasteHeight)
                     .disabled(busy)
                     if busy { ProgressView("正在连接…") }
                     if let error {
@@ -226,7 +226,7 @@ struct FamilyAdminScreen: View {
         case .idle: EmptyView()
         case .asking, .registering, .updating:
             ProgressView("正在更新留言提醒…")
-        case .enabled: Label("留言提醒已开启", systemImage: "checkmark").foregroundStyle(FamilyDesign.success)
+        case .enabled: Text("留言提醒已开启").fixedSize(horizontal: false, vertical: true).foregroundStyle(FamilyDesign.success)
         case .disabled: Text("留言提醒已关闭").foregroundStyle(FamilyDesign.muted)
         case .failed(let message): Text(message).foregroundStyle(FamilyDesign.danger)
         }

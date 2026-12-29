@@ -432,6 +432,53 @@ final class LaunchTests: XCTestCase {
 }
 
 extension LaunchTests {
+    func testParentSetupAtLargestDynamicType() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uitest-role-picker", "-AppleLanguages", "(en)",
+                               "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launchEnvironment["WHATCHA_TEST_CHAT_STORE"] = UUID().uuidString
+        app.launch()
+        let child = app.buttons["I’m a child"]
+        XCTAssertTrue(child.waitForExistence(timeout: 5))
+        if !child.isHittable { app.swipeUp() }
+        XCTAssertTrue(child.isHittable)
+        let parent = app.buttons["I’m a parent"]
+        XCTAssertEqual(child.frame.width, parent.frame.width, accuracy: 1)
+        keepScreenshot(app, named: "roles-largest-text")
+        if !parent.isHittable { app.swipeDown() }
+        parent.tap()
+        let paste = app.buttons["pairing-paste"]
+        XCTAssertTrue(paste.waitForExistence(timeout: 5))
+        if !app.frame.contains(paste.frame) { app.swipeUp() }
+        XCTAssertTrue(app.frame.contains(paste.frame))
+        XCTAssertGreaterThanOrEqual(paste.frame.height, 60)
+        keepScreenshot(app, named: "paste-largest-text")
+    }
+
+    func testReconnectingAtLargestDynamicType() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uitest-role-picker", "-uitest-large-chat", "-uitest-reconnecting",
+                               "-AppleLanguages", "(en)", "-UIPreferredContentSizeCategoryName",
+                               "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launchEnvironment["WHATCHA_TEST_CHAT_STORE"] = UUID().uuidString
+        app.launch()
+        let parent = app.buttons["I’m a parent"]
+        XCTAssertTrue(parent.waitForExistence(timeout: 5))
+        if !parent.isHittable { app.swipeUp() }
+        parent.tap()
+        let queued = app.staticTexts["parent-delivery"]
+        XCTAssertTrue(queued.waitForExistence(timeout: 5))
+        let title = app.staticTexts["chat-title"]
+        let connecting = app.staticTexts["chat-connecting"]
+        XCTAssertEqual(title.label, "Alex")
+        XCTAssertEqual(connecting.label, "Connecting…")
+        XCTAssertEqual(queued.label, "Queued")
+        XCTAssertLessThanOrEqual(title.frame.maxY, connecting.frame.minY)
+        XCTAssertLessThanOrEqual(connecting.frame.maxY, queued.frame.minY)
+        XCTAssertLessThanOrEqual(queued.frame.maxY, app.buttons["record-message"].frame.minY)
+        keepScreenshot(app, named: "connecting-largest-text")
+    }
+
     func testParentChatAtLargestDynamicType() {
         let app = XCUIApplication()
         app.launchArguments = ["-uitest-role-picker", "-uitest-large-chat", "-AppleLanguages", "(en)",
@@ -439,11 +486,14 @@ extension LaunchTests {
         app.launchEnvironment["WHATCHA_TEST_CHAT_STORE"] = UUID().uuidString
         app.launch()
         let parent = app.buttons["I’m a parent"]
+        XCTAssertTrue(parent.waitForExistence(timeout: 5))
         if !parent.isHittable { app.swipeUp() }
         parent.tap()
-        XCTAssertFalse(app.buttons["pairing-paste"].exists)
         let field = app.descendants(matching: .any)["parent-draft"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["pairing-paste"].exists)
+        XCTAssertEqual(app.staticTexts["chat-title"].label, "Alex")
+        keepScreenshot(app, named: "parent-empty-draft-largest-text")
         let reply = app.descendants(matching: .any)["ai-reply"]
         XCTAssertTrue(reply.waitForExistence(timeout: 5))
         let record = app.buttons["record-message"]
