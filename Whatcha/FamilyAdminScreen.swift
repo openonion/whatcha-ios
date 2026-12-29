@@ -83,7 +83,11 @@ private struct ShareableInvite {
 
     init(message: String, name: String) throws {
         guard let code = Pairing.parse(message)?.invite else { throw URLError(.cannotParseResponse) }
+        // Preserve the machine-readable fields for older phones.
         self.message = message
+            .replacingOccurrences(of: "「在干嘛」家人口令 #WC1.", with: String(localized: "家人邀请") + " #WC1.")
+            .replacingOccurrences(of: "长按这条消息，点「复制」，再打开「在干嘛」",
+                                  with: String(localized: "复制整条邀请，再打开「在干嘛」。"))
         self.name = name
         // family_overview identifies an unused invitation by its digest, never by the display name.
         pendingID = SHA256.hash(data: Data(code.utf8)).map { String(format: "%02x", $0) }.joined()

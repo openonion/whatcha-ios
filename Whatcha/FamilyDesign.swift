@@ -165,6 +165,7 @@ struct FamilyPolicy: View {
         NavigationStack {
             ScrollView {
                 Text(policy.replacingOccurrences(of: "**", with: "")).textSelection(.enabled).padding()
+                    .accessibilityIdentifier("family-policy-content")
             }
             .navigationTitle("隐私政策")
             .toolbar { Button("关闭") { dismiss() } }

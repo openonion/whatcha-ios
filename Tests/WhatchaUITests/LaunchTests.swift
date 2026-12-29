@@ -432,6 +432,21 @@ final class LaunchTests: XCTestCase {
 }
 
 extension LaunchTests {
+    func testRolePickerPrivacyStaysInApp() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uitest-role-picker", "-AppleLanguages", "(en)"]
+        app.launch()
+        let policy = app.buttons["Privacy policy"]
+        XCTAssertTrue(policy.waitForExistence(timeout: 5))
+        if !policy.isHittable { app.swipeUp() }
+        policy.tap()
+        let content = app.staticTexts["family-policy-content"]
+        XCTAssertTrue(content.waitForExistence(timeout: 5))
+        XCTAssertTrue(content.label.contains("What stays on the phone"))
+        app.buttons["Close"].tap()
+        XCTAssertTrue(app.buttons["I’m a parent"].waitForExistence(timeout: 5))
+    }
+
     func testParentChatAtLargestDynamicType() {
         let app = XCUIApplication()
         app.launchArguments = ["-uitest-role-picker", "-uitest-large-chat", "-AppleLanguages", "(en)",
