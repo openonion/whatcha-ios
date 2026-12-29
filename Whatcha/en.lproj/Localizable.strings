@@ -139,3 +139,4 @@
 "这条消息暂时没收到回复。点一下红色的感叹号，再发一次。" = "No reply yet. Tap the red exclamation mark to send again.";
 "connection.repair" = "Whatcha on my phone cannot connect to the family service. Please troubleshoot in the original installation directory and keep existing pairings.\nCheck the service, HTTPS access from my phone, the certificate, the admin token configuration and the direct reply address for parents.\nDo not print tokens or use localhost for the phone. Ask me before changing external access.\nAfter verification, provide the complete admin invitation privately on my computer and explain how to verify it on my phone.";
 "正在开始录音" = "Starting recording";
+"新邀请待使用" = "New invitation pending";

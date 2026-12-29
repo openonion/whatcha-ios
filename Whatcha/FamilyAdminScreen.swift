@@ -234,7 +234,7 @@ struct FamilyAdminScreen: View {
                     }
                 }
             }
-            .alert("撤销家人配对？", isPresented: Binding(
+            .alert(revoking?.paired == false ? String(localized: "撤销口令") : String(localized: "撤销家人配对？"), isPresented: Binding(
                 get: { revoking != nil }, set: { if !$0 { revoking = nil } }
             ), presenting: revoking) { member in
                 Button("确认撤销", role: .destructive) {
@@ -242,7 +242,8 @@ struct FamilyAdminScreen: View {
                 }
                 Button("取消", role: .cancel) {}
             } message: { member in
-                Text(String(localized: "\(member.label) 需要新的邀请才能重新配对。"))
+                if member.paired { Text(String(localized: "\(member.label) 需要新的邀请才能重新配对。")) }
+                else { Text(member.label) }
             }
             .task {
                 if let connection {
@@ -456,15 +457,21 @@ extension FamilyAdminScreen {
 
     private var memberSection: some View {
         Section("家人") {
-            ForEach(overview?.members ?? []) { member in
+            ForEach(FamilyMember.rows(overview?.members ?? [])) { member in
                 LabeledContent(member.label) {
                     HStack(spacing: 8) {
                         Circle().fill(member.paired ? FamilyDesign.success : FamilyDesign.muted)
                             .frame(width: 8, height: 8).accessibilityHidden(true)
-                        Text(member.paired ? String(localized: "已配对") : String(localized: "待配对")).font(.subheadline)
+                        VStack(alignment: .trailing) {
+                            Text(member.paired ? String(localized: "已配对") : String(localized: "待配对"))
+                            if member.pendingID != nil { Text("新邀请待使用") }
+                        }.font(.subheadline)
                     }
                 }
-                    .swipeActions {
+                    .swipeActions(allowsFullSwipe: false) {
+                        if let pending = member.pending {
+                            Button("撤销口令", role: .destructive) { revoking = pending }
+                        }
                         Button(member.paired ? String(localized: "解除配对") : String(localized: "撤销口令"), role: .destructive) { revoking = member }
                     }
             }
@@ -543,7 +550,7 @@ extension FamilyAdminScreen {
     private func applyOverview(_ result: FamilyOverview) {
         var update = result
         update.handoffs?.removeAll { resolvedHandoffs.contains($0.id) }
-        if let invitation, !update.members.contains(where: { !$0.paired && $0.id == invitation.pendingID }) {
+        if let invitation, !update.members.contains(where: { (!$0.paired && $0.id == invitation.pendingID) || $0.pendingID == invitation.pendingID }) {
             self.invitation = nil
         }
         overview = update

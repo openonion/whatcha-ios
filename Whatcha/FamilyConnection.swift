@@ -6,6 +6,23 @@ struct FamilyMember: Decodable, Identifiable {
     let id: String
     let label: String
     let paired: Bool
+    var pendingID: String?
+
+    var pending: FamilyMember? {
+        pendingID.map { FamilyMember(id: $0, label: label, paired: false) }
+    }
+
+    // Older services send paired phones and unused tickets as separate rows.
+    static func rows(_ members: [FamilyMember]) -> [FamilyMember] {
+        var pending = [String: FamilyMember]()
+        for member in members where !member.paired { pending[member.label] = member }
+        var rows = members.filter(\.paired)
+        for index in rows.indices {
+            let ticket = pending.removeValue(forKey: rows[index].label)
+            if rows[index].pendingID == nil { rows[index].pendingID = ticket?.id }
+        }
+        return rows + members.filter { pending[$0.label]?.id == $0.id }
+    }
 }
 
 struct FamilyConversation: Decodable, Identifiable, Hashable {
