@@ -5,9 +5,10 @@ import WhatchaCore
 
 private struct InstallGuide: View {
     @State private var copied = false
-    private static let page = URL(string: "https://github.com/openonion/whatcha-ios/blob/main/Whatcha/INSTALL.md")!
+    private static let guide = Bundle.main.preferredLocalizations.first == "en" ? "INSTALL.en" : "INSTALL"
+    private static let page = URL(string: "https://github.com/openonion/whatcha-ios/blob/main/Whatcha/\(guide).md")!
     private static let prompt: String? = {
-        guard let url = Bundle.main.url(forResource: "INSTALL", withExtension: "md"),
+        guard let url = Bundle.main.url(forResource: guide, withExtension: "md"),
               let text = try? String(contentsOf: url, encoding: .utf8),
               let start = text.range(of: "```text\n"),
               let end = text.range(of: "\n```", range: start.upperBound..<text.endIndex)
@@ -17,7 +18,7 @@ private struct InstallGuide: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            StepHeading(number: 1, title: "在电脑上安装", symbol: "laptopcomputer")
+            StepHeading(number: 1, title: String(localized: "在电脑上安装"), symbol: "laptopcomputer")
             Text("把提示词发给电脑上的 Codex 或 Claude Code，让它帮你安装家庭服务。")
                 .foregroundStyle(FamilyDesign.muted).fixedSize(horizontal: false, vertical: true)
             if let prompt = Self.prompt {
@@ -25,7 +26,7 @@ private struct InstallGuide: View {
                     UIPasteboard.general.string = prompt
                     copied = true
                 } label: {
-                    Label(copied ? "已复制，去电脑粘贴" : "复制安装提示词", systemImage: copied ? "checkmark" : "doc.on.doc")
+                    Label(copied ? String(localized: "已复制，去电脑粘贴") : String(localized: "复制安装提示词"), systemImage: copied ? "checkmark" : "doc.on.doc")
                 }
                 .buttonStyle(FamilyAction(.start))
                 .accessibilityIdentifier("copy-install-prompt")
@@ -127,12 +128,12 @@ struct FamilyAdminScreen: View {
             VStack(alignment: .leading, spacing: 16) {
                 InstallGuide()
                 VStack(alignment: .leading, spacing: 16) {
-                    StepHeading(number: 2, title: "连接这部手机", symbol: "iphone")
+                    StepHeading(number: 2, title: String(localized: "连接这部手机"), symbol: "iphone")
                     Text("复制电脑生成的管理邀请，回到这里粘贴。管理邀请只给自己用。")
                         .foregroundStyle(FamilyDesign.muted)
                     FamilyPasteControl(identifier: "family-setup-paste", management: true,
                                        onPaste: useManagementInvite, onFailure: {
-                        error = "没能读取管理邀请，请重新复制后再粘贴。"
+                        error = String(localized: "没能读取管理邀请，请重新复制后再粘贴。")
                     })
                     .frame(height: 52)
                     .disabled(busy)
@@ -140,13 +141,8 @@ struct FamilyAdminScreen: View {
                     if let error {
                         Text(error).font(.callout).foregroundStyle(FamilyDesign.danger)
                         if canRepair {
-                            Button(copiedRepair ? "已复制，发给电脑上的 AI" : "复制排查提示词") {
-                                UIPasteboard.general.string = """
-                                我的「在干嘛」手机端无法连接家庭服务。请在上次的安装目录继续排查，保留原有配对。
-                                检查服务状态、手机能否访问 HTTPS 地址、证书、管理口令配置和家长的本人消息地址。
-                                不要输出任何口令，不要把 localhost 当成手机地址。改动外网访问设置前先问我。
-                                验证后请在电脑本地私下提供完整管理邀请，再告诉我如何在手机上确认。
-                                """
+                            Button(copiedRepair ? String(localized: "已复制，发给电脑上的 AI") : String(localized: "复制排查提示词")) {
+                                UIPasteboard.general.string = NSLocalizedString("connection.repair", comment: "Troubleshooting prompt for the computer")
                                 copiedRepair = true
                             }
                             .buttonStyle(FamilyAction(.secondary))
@@ -201,7 +197,7 @@ struct FamilyAdminScreen: View {
                 Button {
                     Task { await toggleNotifications(connection) }
                 } label: {
-                    Label(registeredToken.isEmpty ? "开启留言提醒" : "关闭留言提醒", systemImage: "bell")
+                    Label(registeredToken.isEmpty ? String(localized: "开启留言提醒") : String(localized: "关闭留言提醒"), systemImage: "bell")
                 }.disabled(busy || requestingNotifications)
                 Button { Task { await disconnect(connection) } } label: {
                     Label("退出管理员连接", systemImage: "rectangle.portrait.and.arrow.right")
@@ -246,7 +242,7 @@ struct FamilyAdminScreen: View {
                 }
                 Button("取消", role: .cancel) {}
             } message: { member in
-                Text("\(member.label) 需要新的邀请才能重新配对。")
+                Text(String(localized: "\(member.label) 需要新的邀请才能重新配对。"))
             }
             .task {
                 if let connection {
@@ -262,7 +258,7 @@ struct FamilyAdminScreen: View {
             .onChange(of: notifications.registrationFailed) { _, failed in
                 if failed {
                     requestingNotifications = false
-                    error = "未能注册 iPhone 提醒，请稍后重试。"
+                    error = String(localized: "未能注册 iPhone 提醒，请稍后重试。")
                 }
             }
             .task(id: scenePhase == .active ? connection?.url : nil) {
@@ -334,8 +330,8 @@ extension FamilyAdminScreen {
                         NavigationLink("打开\(conversation.label)的会话", value: Destination.conversation(conversation))
                     }
                     if let connection {
-                        Button(resolving.contains(handoff.id) ? "正在处理…" :
-                               failedHandoffs.contains(handoff.id) ? "处理失败，点此重试" : "标记已处理") {
+                        Button(resolving.contains(handoff.id) ? String(localized: "正在处理…") :
+                               failedHandoffs.contains(handoff.id) ? String(localized: "处理失败，点此重试") : String(localized: "标记已处理")) {
                             Task { await resolve(handoff, connection: connection) }
                         }.disabled(resolving.contains(handoff.id))
                     }
@@ -361,12 +357,12 @@ extension FamilyAdminScreen {
         Section {
             if let invitation {
                 VStack(alignment: .leading, spacing: 12) {
-                    Label("给\(invitation.name)的邀请", systemImage: "envelope")
+                    Label(String(localized: "给\(invitation.name)的邀请"), systemImage: "envelope")
                         .font(.title3.bold())
-                    Text("请单独发给\(invitation.name)。对方复制整条邀请，打开「在干嘛」，选「我是家长」后粘贴。")
+                    Text(String(localized: "请单独发给\(invitation.name)。对方复制整条邀请，打开「在干嘛」，选「我是家长」后粘贴。"))
                         .foregroundStyle(FamilyDesign.muted)
                     ShareLink(item: invitation.message) {
-                        Label("分享给\(invitation.name)", systemImage: "square.and.arrow.up")
+                        Label(String(localized: "分享给\(invitation.name)"), systemImage: "square.and.arrow.up")
                     }
                     .buttonStyle(FamilyAction(.start))
                     Button {
@@ -374,7 +370,7 @@ extension FamilyAdminScreen {
                             options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(600)])
                         copiedInvite = true
                     } label: {
-                        Label(copiedInvite ? "已复制完整邀请" : "复制完整邀请", systemImage: "doc.on.doc")
+                        Label(copiedInvite ? String(localized: "已复制完整邀请") : String(localized: "复制完整邀请"), systemImage: "doc.on.doc")
                     }
                     .buttonStyle(FamilyAction(.secondary))
                     .accessibilityIdentifier("copy-family-invite")
@@ -419,9 +415,9 @@ extension FamilyAdminScreen {
                 Task { await refresh(connection) }
             } label: {
                 VStack(alignment: .leading, spacing: 4) {
-                    LabeledContent("家人留言", value: overview.flatMap { $0.handoffs?.count }.map(String.init) ?? "—")
+                    LabeledContent(String(localized: "家人留言"), value: overview.flatMap { $0.handoffs?.count }.map(String.init) ?? "—")
                     if let newest = overview?.handoffs?.first {
-                        Text("\(senderName(newest))：\(newest.text)")
+                        Text(String(localized: "\(senderName(newest))：\(newest.text)"))
                             .lineLimit(1)
                             .foregroundStyle(.secondary)
                     }
@@ -450,12 +446,12 @@ extension FamilyAdminScreen {
     }
 
     private func preview(for conversation: FamilyConversation) -> String {
-        guard let last = conversation.messages.last else { return "已配对，打个招呼吧" }
-        return last.sender == "user" ? last.text : "AI 代答 · \(last.text)"
+        guard let last = conversation.messages.last else { return String(localized: "已配对，打个招呼吧") }
+        return last.sender == "user" ? last.text : String(localized: "AI 代答 · \(last.text)")
     }
 
     private func senderName(_ handoff: FamilyOverview.Handoff) -> String {
-        overview?.members.first { $0.id == handoff.parent }?.label ?? "家人"
+        overview?.members.first { $0.id == handoff.parent }?.label ?? String(localized: "家人")
     }
 
     private var memberSection: some View {
@@ -465,11 +461,11 @@ extension FamilyAdminScreen {
                     HStack(spacing: 8) {
                         Circle().fill(member.paired ? FamilyDesign.success : FamilyDesign.muted)
                             .frame(width: 8, height: 8).accessibilityHidden(true)
-                        Text(member.paired ? "已配对" : "待配对").font(.subheadline)
+                        Text(member.paired ? String(localized: "已配对") : String(localized: "待配对")).font(.subheadline)
                     }
                 }
                     .swipeActions {
-                        Button(member.paired ? "解除配对" : "撤销口令", role: .destructive) { revoking = member }
+                        Button(member.paired ? String(localized: "解除配对") : String(localized: "撤销口令"), role: .destructive) { revoking = member }
                     }
             }
         }
@@ -491,7 +487,7 @@ extension FamilyAdminScreen {
     private func connect() {
         canRepair = false
         guard let url = familyHTTPSOrigin(endpoint) else {
-            error = "请输入家庭服务的 HTTPS 地址。"
+            error = String(localized: "请输入家庭服务的 HTTPS 地址。")
             return
         }
         connect(FamilyConnection(url: url, token: token))
@@ -501,10 +497,10 @@ extension FamilyAdminScreen {
         canRepair = false
         guard let setup = FamilySetup.parse(text) else {
             if Pairing.parse(text) != nil {
-                error = "这是家人口令。请点「选择身份」，选「我是家长」后粘贴。"
+                error = String(localized: "这是家人口令。请点「选择身份」，选「我是家长」后粘贴。")
                 return
             }
-            error = "没找到管理邀请。请复制包含家庭服务和管理口令的整条消息。"
+            error = String(localized: "没找到管理邀请。请复制包含家庭服务和管理口令的整条消息。")
             return
         }
         connect(FamilyConnection(url: setup.origin, token: setup.token))
@@ -517,7 +513,7 @@ extension FamilyAdminScreen {
         if let host = candidate.url.host?.lowercased(),
            ["localhost", "localhost.", "0.0.0.0", "::1", "[::1]"].contains(host) || host.hasPrefix("127.") {
             canRepair = true
-            error = "连接失败。这个地址只能在电脑上使用，请让电脑上的 AI 提供手机可访问的地址。"
+            error = String(localized: "连接失败。这个地址只能在电脑上使用，请让电脑上的 AI 提供手机可访问的地址。")
             return
         }
         #endif
@@ -536,9 +532,9 @@ extension FamilyAdminScreen {
             } catch {
                 canRepair = true
                 if case FamilyRequestError.unauthorized = error {
-                    self.error = "连接失败。管理口令不匹配，请重新复制最新的管理邀请。"
+                    self.error = String(localized: "连接失败。管理口令不匹配，请重新复制最新的管理邀请。")
                 } else {
-                    self.error = "连接失败。请确认电脑在线、家庭服务正在运行。也可以把排查提示词发给电脑上的 AI。"
+                    self.error = String(localized: "连接失败。请确认电脑在线、家庭服务正在运行。也可以把排查提示词发给电脑上的 AI。")
                 }
             }
         }
@@ -564,10 +560,10 @@ extension FamilyAdminScreen {
             error = nil
         } catch FamilyRequestError.unauthorized {
             endLocalConnection()
-            if self.connection == nil { error = "管理员口令已失效，请粘贴新的管理邀请。" }
+            if self.connection == nil { error = String(localized: "管理员口令已失效，请粘贴新的管理邀请。") }
         } catch {
             overview = nil
-            self.error = "无法读取家人和会话。请检查连接后重试。"
+            self.error = String(localized: "无法读取家人和会话。请检查连接后重试。")
         }
     }
 
@@ -590,7 +586,7 @@ extension FamilyAdminScreen {
                 busy = false
                 await refresh(connection)
             } catch {
-                self.error = "生成口令失败。请刷新家人列表后再试。"
+                self.error = String(localized: "生成口令失败。请刷新家人列表后再试。")
             }
         }
     }
@@ -607,7 +603,7 @@ extension FamilyAdminScreen {
             busy = false
             await refresh(connection)
         } catch {
-            self.error = "撤销失败，请刷新后重试。"
+            self.error = String(localized: "撤销失败，请刷新后重试。")
             busy = false
         }
     }
@@ -617,7 +613,7 @@ extension FamilyAdminScreen {
             if registeredToken.isEmpty {
                 let center = UNUserNotificationCenter.current()
                 guard try await center.requestAuthorization(options: [.alert, .sound]) else {
-                    error = "可在 iPhone 设置中允许「在干嘛」发送提醒。"
+                    error = String(localized: "可在 iPhone 设置中允许「在干嘛」发送提醒。")
                     return
                 }
                 requestingNotifications = true
@@ -628,7 +624,7 @@ extension FamilyAdminScreen {
                 UIApplication.shared.unregisterForRemoteNotifications()
             }
         } catch {
-            self.error = "无法更新留言提醒，请重试。"
+            self.error = String(localized: "无法更新留言提醒，请重试。")
         }
     }
 
@@ -641,7 +637,7 @@ extension FamilyAdminScreen {
             registeredToken = token
             error = nil
         } catch {
-            self.error = "提醒未连接到家庭服务，请重试。"
+            self.error = String(localized: "提醒未连接到家庭服务，请重试。")
         }
     }
 
@@ -681,13 +677,13 @@ extension FamilyAdminScreen {
             }
             endLocalConnection()
         } catch {
-            self.error = "无法退出管理员连接，请检查网络后重试。"
+            self.error = String(localized: "无法退出管理员连接，请检查网络后重试。")
         }
     }
 
     private func endLocalConnection() {
         guard FamilyConnection.remove() else {
-            error = "无法清除管理员连接，请重试。"
+            error = String(localized: "无法清除管理员连接，请重试。")
             return
         }
         registeredToken = ""

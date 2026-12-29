@@ -91,6 +91,8 @@ struct FamilyEntry: View {
                         .buttonStyle(FamilyAction(.secondary, height: 52))
                         .padding(.horizontal, 12)
                         .padding(.top, 16)
+                    Link("隐私政策", destination: privacyPolicyURL)
+                        .padding(.top, 16)
                 }
                 .padding(.horizontal, 24)
                 .padding(.bottom, 48)

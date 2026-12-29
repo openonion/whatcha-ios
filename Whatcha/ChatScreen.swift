@@ -9,7 +9,7 @@ private let chatBackground = Color(red: 237/255, green: 237/255, blue: 237/255)
 private let barBackground = Color(red: 247/255, green: 247/255, blue: 247/255)
 private let parentGreen = Color(red: 149/255, green: 236/255, blue: 105/255)
 private let wechatGreen = Color(red: 7/255, green: 193/255, blue: 96/255)
-private let privacyPolicyURL = URL(string: "https://github.com/openonion/whatcha-ios/blob/main/PRIVACY.md")!
+let privacyPolicyURL = URL(string: "https://github.com/openonion/whatcha-ios/blob/main/PRIVACY.md")!
 
 struct ChatScreen: View {
     @ObservedObject var model: ChatModel
@@ -71,7 +71,7 @@ struct ChatScreen: View {
             } catch is CancellationError {
                 return
             } catch {
-                media.error = "无法读取这张照片，请重新选择。"
+                media.error = String(localized: "无法读取这张照片，请重新选择。")
             }
             self.selection = nil
         }
@@ -100,8 +100,8 @@ struct ChatScreen: View {
 
     private var unpaired: some View {
         VStack(spacing: 0) {
-            if model.status == .refused { statusStrip("口令过期或用过了，\n请孩子重新发一条") }
-            if model.status == .offline, let trouble = statusText(model.status) { statusStrip(trouble) }
+            if model.status == .refused { statusStrip(String(localized: "口令过期或用过了，\n请孩子重新发一条")) }
+            if model.status == .offline, let trouble = statusText(model.status) { statusStrip(NSLocalizedString(trouble, comment: "")) }
             pairingPrompt
         }
     }
@@ -110,7 +110,7 @@ struct ChatScreen: View {
         GeometryReader { geometry in
             ScrollView {
                 VStack(spacing: 28) {
-                    Text("复制孩子发来的整条邀请，\n再点下方「粘贴」")
+                    Text(String(localized: "复制孩子发来的整条邀请，\n再点下方「粘贴」"))
                         .font(.system(size: bodySize, weight: .medium))
                         .lineSpacing(8)
                         .multilineTextAlignment(.center)
@@ -167,12 +167,12 @@ struct ChatScreen: View {
                     .accessibilityLabel("关于")
                 }
             Divider()
-            if let trouble = statusText(model.status) { statusStrip(trouble) }
+            if let trouble = statusText(model.status) { statusStrip(NSLocalizedString(trouble, comment: "")) }
             if model.status == .online && model.childMessagesOrigin == nil {
                 Text("这条口令只能收到 AI 代答。要收本人回复，请孩子发完整的新邀请。")
                     .font(.callout).padding(8)
             } else if model.status == .online && model.directRepliesDelayed {
-                statusStrip("本人回复暂时收不到，正在自动重试。").font(.callout)
+                statusStrip(String(localized: "本人回复暂时收不到，正在自动重试。")).font(.callout)
             }
             if slowReply && model.status == .online {
                 Button("等得有点久，检查连接") { model.checkConnection() }
@@ -198,7 +198,7 @@ struct ChatScreen: View {
 
     private var emptyChat: some View {
         VStack(spacing: 12) {
-            Text(emptyChatHint(model.snapshot.title, status: model.status))
+            Text(showsComposer(model.status) ? String(localized: "想知道孩子在干嘛，\n就在下面问\(model.displayName)，\n打字就行") : String(localized: "还没连上，\n请让孩子帮忙看看"))
             if model.status == .online {
                 Text("AI 可以先代答。收到代答不代表本人已读。")
                     .font(.callout)
@@ -219,7 +219,7 @@ struct ChatScreen: View {
                         ForEach(Array(model.lines.enumerated()), id: \.element.id) { index, line in
                             VStack(spacing: 16) {
                                 if showsTime(index) { timeLabel(line.at) }
-                                MessageRow(line: line, agentName: model.snapshot.title,
+                                MessageRow(line: line, agentName: model.displayName,
                                            retry: { model.retry(line) }, play: {
                                                if case .photo(let data) = line.attachment {
                                                    previewIsDraft = false
@@ -271,8 +271,9 @@ struct ChatScreen: View {
                     }
                 } else {
                     Button { Task { await media.startRecording() } } label: {
-                        Label(media.startingRecording ? "正在开始录音" : "录音", systemImage: "mic")
+                        Label(media.startingRecording ? String(localized: "正在开始录音") : String(localized: "录音"), systemImage: "mic")
                     }
+                    .accessibilityIdentifier("record-message")
                     .disabled(media.startingRecording)
                     PhotosPicker(selection: $selection, matching: .images) {
                         Label("照片", systemImage: "photo")
@@ -292,6 +293,7 @@ struct ChatScreen: View {
                     .background(.white, in: RoundedRectangle(cornerRadius: 6))
                     .focused($typing)
                     .accessibilityLabel("消息")
+                    .accessibilityIdentifier("parent-draft")
                     .tint(wechatGreen)
                 if !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Button {
@@ -383,7 +385,7 @@ private struct MessageRow: View {
     var body: some View {
         VStack(spacing: 8) {
             if !line.fromParent {
-                Text(line.childSequence == nil ? "\(agentName) · AI 代答" : "\(agentName) · 本人")
+                Text(line.childSequence == nil ? String(localized: "\(agentName) · AI 代答") : String(localized: "\(agentName) · 本人"))
                     .font(.body.weight(.medium))
                     .foregroundStyle(line.childSequence == nil ? FamilyDesign.muted : FamilyDesign.success)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -401,7 +403,8 @@ private struct MessageRow: View {
                         .padding(.vertical, 12)
                         .fixedSize(horizontal: false, vertical: true)
                         .background(bubbleColor, in: RoundedRectangle(cornerRadius: 6))
-                        .accessibilityLabel("\(sender)：\(line.text)")
+                        .accessibilityLabel(String(localized: "\(sender)：\(line.text)"))
+                        .accessibilityIdentifier(line.fromParent ? "parent-message" : (line.childSequence == nil ? "ai-reply" : "child-reply"))
                 }
                 .frame(maxWidth: line.fromParent ? 330 : 270,
                        alignment: line.fromParent ? .trailing : .leading)
@@ -411,7 +414,7 @@ private struct MessageRow: View {
             }
             .padding(.horizontal, 12)
             if line.delivery == .failed {
-                Text(agentFailed)
+                Text(NSLocalizedString(agentFailed, comment: ""))
                     .font(.system(size: bodySize * 0.75))
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -427,7 +430,7 @@ private struct MessageRow: View {
             }
             .buttonStyle(.plain).accessibilityHint("查看照片")
         } else if case .voice(_, let seconds) = line.attachment {
-            Button(action: play) { Label("\(seconds) 秒", systemImage: "waveform") }
+            Button(action: play) { Label(String(localized: "\(seconds) 秒"), systemImage: "waveform") }
                 .buttonStyle(.plain).accessibilityHint("播放或停止语音")
         } else if !line.fromParent {
             Button(action: play) { Text(line.text).multilineTextAlignment(.leading) }
@@ -438,8 +441,8 @@ private struct MessageRow: View {
     }
 
     private var sender: String {
-        if line.fromParent { return "我" }
-        return line.childSequence == nil ? "\(agentName)，AI 代答" : "\(agentName)，本人"
+        if line.fromParent { return String(localized: "我") }
+        return line.childSequence == nil ? String(localized: "\(agentName)，AI 代答") : String(localized: "\(agentName)，本人")
     }
 
     private var bubbleColor: Color {
@@ -482,7 +485,7 @@ private struct MessageRow: View {
                     if line.delivery == .queued || line.delivery == .sent {
                         VStack(spacing: 3) {
                             ProgressView().tint(.secondary).accessibilityHidden(true)
-                            Text(line.delivery == .queued ? "待发送" : "等回复")
+                            Text(line.delivery == .queued ? String(localized: "待发送") : String(localized: "等回复"))
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                         }
@@ -572,7 +575,7 @@ private final class ChatMedia: ObservableObject {
         defer { startingRecording = false }
         error = nil
         guard await AVAudioApplication.requestRecordPermission() else {
-            error = "无法录音。请在设置中允许「在干嘛」使用麦克风。"
+            error = String(localized: "无法录音。请在设置中允许「在干嘛」使用麦克风。")
             return
         }
         stopPlayback()
@@ -585,7 +588,7 @@ private final class ChatMedia: ObservableObject {
         } catch {
             try? FileManager.default.removeItem(at: url)
             await AudioSessionGate.release()
-            self.error = "录音未开始，请重试。"
+            self.error = String(localized: "录音未开始，请重试。")
         }
     }
 
@@ -595,7 +598,7 @@ private final class ChatMedia: ObservableObject {
         stopRecording()
         defer { try? FileManager.default.removeItem(at: recorder.url) }
         guard duration >= 1, let data = try? Data(contentsOf: recorder.url), !data.isEmpty else {
-            error = "录音太短或无法读取，请再录一次。"
+            error = String(localized: "录音太短或无法读取，请再录一次。")
             return nil
         }
         return .voice(data, seconds: Int(duration.rounded()))
@@ -625,11 +628,11 @@ private final class ChatMedia: ObservableObject {
                 audioPlayer = try AVAudioPlayer(data: data)
                 audioPlayer?.play()
             } catch {
-                self.error = "无法播放这条语音。"
+                self.error = String(localized: "无法播放这条语音。")
             }
         } else {
             let utterance = AVSpeechUtterance(string: line.text)
-            utterance.voice = AVSpeechSynthesisVoice(language: "zh-CN")
+            utterance.voice = AVSpeechSynthesisVoice(language: Bundle.main.preferredLocalizations.first == "en" ? "en-US" : "zh-CN")
             synthesizer.speak(utterance)
         }
     }
@@ -681,6 +684,9 @@ private struct BubbleTail: Shape {
 private func chatTime(at: Int64) -> String {
     let date = Date(timeIntervalSince1970: Double(at) / 1000)
     let calendar = Calendar.current
+    if Bundle.main.preferredLocalizations.first == "en" {
+        return date.formatted(date: calendar.isDateInToday(date) ? .omitted : .abbreviated, time: .shortened)
+    }
     let hour = calendar.component(.hour, from: date)
     let part: String
     switch hour {

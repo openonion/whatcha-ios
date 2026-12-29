@@ -162,13 +162,37 @@ final class FamilyNotificationDelegate: NSObject, UIApplicationDelegate, UNUserN
 
 private struct ParentScreen: View {
     let switchRole: () -> Void
-    @StateObject private var model = ChatModel()
+    @State private var model: ChatModel?
+    @State private var loadFailed = false
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        ChatScreen(model: model, switchRole: switchRole)
-            .onChange(of: scenePhase) { _, phase in
-                if phase == .active { model.cameBack() }
+        Group {
+            if let model {
+                ChatScreen(model: model, switchRole: switchRole)
+            } else if loadFailed {
+                ContentUnavailableView {
+                    Label("无法使用手机身份", systemImage: "lock")
+                } description: {
+                    Text("无法访问钥匙串中的身份。请解锁手机后重试。")
+                } actions: {
+                    Button("重试", action: load)
+                    Button("选择身份", action: switchRole)
+                }
+            } else {
+                ProgressView().onAppear(perform: load)
             }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { model?.cameBack() }
+        }
+    }
+
+    private func load() {
+        do {
+            model = ChatModel(identity: try Identity.loadFromKeychain())
+        } catch {
+            loadFailed = true
+        }
     }
 }
