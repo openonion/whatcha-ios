@@ -1,5 +1,6 @@
 import SwiftUI
 import UserNotifications
+import WhatchaCore
 
 @main
 struct WhatchaApp: App {
@@ -45,11 +46,52 @@ struct WhatchaApp: App {
 final class FamilyNotificationDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate, ObservableObject {
     @Published private(set) var token: String?
     @Published private(set) var registrationFailed = false
-    @Published private(set) var handoffOpenCount = 0
+
+    struct Tap: Equatable, Sendable {
+        let target: FamilyPush
+        let identifier: String
+        let date: Date
+
+        init?(response: UNNotificationResponse) {
+            let notification = response.notification
+            guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+                  let target = FamilyPush(userInfo: notification.request.content.userInfo) else { return nil }
+            self.target = target
+            identifier = notification.request.identifier
+            date = notification.date
+        }
+
+        init(launchTarget: FamilyPush) {
+            target = launchTarget
+            identifier = UUID().uuidString
+            date = Date()
+        }
+    }
+
+    @Published var pendingTap: Tap?
+    private var lastResponse: Tap?
+
+    func application(_ application: UIApplication,
+                     willFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
+        return true
+    }
+
+    func application(_ application: UIApplication, configurationForConnecting session: UISceneSession,
+                     options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        if let response = options.notificationResponse, let tap = Tap(response: response) { receive(tap) }
+        return session.configuration
+    }
 
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
-        UNUserNotificationCenter.current().delegate = self
+        // Legacy launch fallback. A silent delivery must never navigate on its own.
+        if application.applicationState != .background,
+           let info = launchOptions?[.remoteNotification] as? [AnyHashable: Any],
+           let aps = info["aps"] as? [String: Any], aps["alert"] != nil,
+           let target = FamilyPush(userInfo: info) {
+            pendingTap = Tap(launchTarget: target)
+        }
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-uitest-apns-registration") {
             Task {
@@ -87,13 +129,20 @@ final class FamilyNotificationDelegate: NSObject, UIApplicationDelegate, UNUserN
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                             didReceive response: UNNotificationResponse) async {
-        guard response.notification.request.content.userInfo["whatcha"] as? String == "handoffs" else { return }
-        await MainActor.run { handoffOpenCount += 1 }
+        guard let tap = Tap(response: response) else { return }
+        await receive(tap)
+    }
+
+    private func receive(_ tap: Tap) {
+        // Scene connection and the center delegate can report the same tap.
+        guard lastResponse != tap else { return }
+        lastResponse = tap
+        pendingTap = tap
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                             willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        notification.request.content.userInfo["whatcha"] as? String == "handoffs" ? [.banner, .list, .sound] : []
+        FamilyPush(userInfo: notification.request.content.userInfo) != nil ? [.banner, .list, .sound] : []
     }
 }
 
