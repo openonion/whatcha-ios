@@ -11,6 +11,7 @@ struct FamilyConversationScreen: View {
     @State private var acknowledged: [DisplayMessage] = []
     @State private var draft = ""
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var typeSize
     @FocusState private var typing: Bool
     @State private var readingLatest = true
     @State private var loading = false
@@ -75,7 +76,7 @@ struct FamilyConversationScreen: View {
                             if timeline.isEmpty && !loading && !loadError {
                                 Text(String(localized: "给\(conversation.label)发第一条消息吧"))
                                     .foregroundStyle(FamilyDesign.muted)
-                                    .padding(.top, 32)
+                                    .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 32)
                             }
                             ForEach(timeline) { message in row(message) }
                             Color.clear.frame(height: 1).id("thread-end")
@@ -126,23 +127,27 @@ struct FamilyConversationScreen: View {
                 Text("消息超过 2000 字，请分开发送。").font(.callout).foregroundStyle(FamilyDesign.danger)
             }
             HStack(alignment: .bottom, spacing: 8) {
-                TextField(String(localized: "写给\(conversation.label)"), text: $draft, axis: .vertical)
+                TextField(String(localized: "写消息"), text: $draft, axis: .vertical)
                     .lineLimit(1...4)
                     .accessibilityIdentifier("child-draft")
                     .focused($typing)
                     .padding(.leading, 12)
                     .padding(.vertical, 12)
                     .disabled(busy)
-                Button(busy ? String(localized: "发送中…") : String(localized: "发送")) { Task { await send(parent: parent) } }
+                Button { Task { await send(parent: parent) } } label: {
+                    if typeSize.isAccessibilitySize { Image("LuArrowUp") }
+                    else { Text(busy ? String(localized: "发送中…") : String(localized: "发送")) }
+                }
+                    .accessibilityLabel("发送")
                     .accessibilityIdentifier("send-message")
-                    .buttonStyle(FamilyAction(.confirm, height: 44))
+                    .buttonStyle(FamilyAction(.confirm, height: 48))
                     .fixedSize()
                     .disabled(busy || !(1...2000).contains(text.count))
             }
             .padding(6)
-            .background(FamilyDesign.surface, in: RoundedRectangle(cornerRadius: 28))
+            .background(FamilyDesign.surface, in: RoundedRectangle(cornerRadius: 14))
             .overlay {
-                RoundedRectangle(cornerRadius: 28).strokeBorder(typing ? FamilyDesign.text : FamilyDesign.border)
+                RoundedRectangle(cornerRadius: 14).strokeBorder(typing ? FamilyDesign.text : FamilyDesign.border)
             }
         }
         .padding(.horizontal, 16)
@@ -163,8 +168,8 @@ struct FamilyConversationScreen: View {
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
                     .background(message.isMine ? FamilyDesign.text : FamilyDesign.surface,
-                                in: RoundedRectangle(cornerRadius: 20))
-                    .overlay { RoundedRectangle(cornerRadius: 20).strokeBorder(FamilyDesign.border) }
+                                in: RoundedRectangle(cornerRadius: 14))
+                    .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(FamilyDesign.border) }
             }
         }
         .padding(message.isMine ? .leading : .trailing, 32)

@@ -53,6 +53,7 @@ final class ChatModel: ObservableObject {
         if unpairedTest { return }
         if rolePickerTest, isolated != nil, ProcessInfo.processInfo.arguments.contains("-uitest-large-chat") {
             snapshot = ChatSnapshot()
+            pairing = Pairing(agent: "0x" + String(repeating: "0", count: 64), invite: nil).afterConnected()
             snapshot.title = "Alex"
             snapshot.lines = [Line(fromParent: true, text: "How was your day?", at: 1),
                               Line(fromParent: false, text: "All good", at: 2)]
@@ -166,7 +167,7 @@ final class ChatModel: ObservableObject {
                 guard !Task.isCancelled, childMessagesOrigin == origin, pairing?.agent == agent else { return }
                 let code = (response as? HTTPURLResponse)?.statusCode
                 if code == 403, (try? JSONDecoder().decode(FamilyAccess.self, from: data))?.revoked == true {
-                    resetPairing(message: String(localized: "此前的家人配对已撤销，请孩子重新发送口令。"))
+                    resetPairing(message: String(localized: "此前的家人配对已撤销，请孩子重新发送邀请。"))
                     return
                 }
                 guard code == 200 else { throw URLError(.badServerResponse) }
@@ -200,7 +201,7 @@ final class ChatModel: ObservableObject {
         start(previous)
     }
 
-    func needsClipboardRetry() { pairingError = String(localized: "没能读取口令，请重新复制后再点「粘贴」。") }
+    func needsClipboardRetry() { pairingError = String(localized: "没能读取邀请，请重新复制后再点「粘贴」。") }
 
     private func resetPairing(message: String? = nil) {
         retry?.cancel()

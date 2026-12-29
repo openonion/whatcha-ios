@@ -55,7 +55,7 @@ public struct HistoryItem: Equatable {
     }
 }
 
-public let agentFailed = "这条消息暂时没收到回复。点一下红色的感叹号，再发一次。"
+public let agentFailed = "家庭电脑暂时无法代答，孩子仍可能收到消息。请稍后重试。"
 
 // The host accepts one INPUT per turn; replies have no message ID.
 public extension Array where Element == Line {
