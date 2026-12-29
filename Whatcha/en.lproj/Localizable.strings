@@ -141,3 +141,4 @@
 "正在开始录音" = "Starting recording";
 "新邀请待使用" = "New invitation pending";
 "照片加载失败，点此重试" = "Photo unavailable. Tap to retry.";
+"AI 服务余额不足，暂时无法代答。请联系孩子检查余额，或等孩子本人回复。" = "The AI service is out of credits. Ask your child to check the balance or wait for a direct reply.";

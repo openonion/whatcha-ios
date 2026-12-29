@@ -8,6 +8,8 @@ public struct Line: Codable, Equatable, Identifiable {
     public var text: String
     public var at: Int64
     public var delivery: Delivery = .done
+    public enum Failure: String, Codable { case insufficientCredits }
+    public var failure: Failure?
     public var childSequence: Int64?
     public var attachment: ChatAttachment?
 
@@ -70,7 +72,20 @@ public extension Array where Element == Line {
             combined.insert(line, at: index)
             cursor = message.sequence
         }
-        return combined
+        return combined.clearingAnsweredFailures()
+    }
+
+    // Direct replies have no question ID. Only dismiss failures at or before
+    // a confirmed child reply, including a late error for an answered turn.
+    func clearingAnsweredFailures() -> [Line] {
+        guard let latest = last(where: { $0.childSequence != nil })?.at else { return self }
+        return map { line in
+            guard line.fromParent, line.delivery == .failed, line.at <= latest else { return line }
+            var answered = line
+            answered.delivery = .done
+            answered.failure = nil
+            return answered
+        }
     }
 
     func nextToSend() -> Line? {
@@ -94,7 +109,14 @@ public extension Array where Element == Line {
 
     func failOldest(_ message: String) -> [Line] {
         guard !message.isEmpty, let line = first(where: { $0.delivery == .sent }) else { return self }
-        return changing(line, to: .failed)
+        let text = message.lowercased()
+        let credits = text.contains("insufficient credits") || text.contains("insufficient balance")
+            || text.contains("余额不足") || text.range(of: #"\b402\b"#, options: .regularExpression) != nil
+        var failed = changing(line, to: .failed)
+        if credits, let index = failed.firstIndex(where: { $0.id == line.id }) {
+            failed[index].failure = .insufficientCredits
+        }
+        return failed.clearingAnsweredFailures()
     }
 
     func retry(_ line: Line) -> [Line] {
@@ -128,7 +150,10 @@ public extension Array where Element == Line {
     private func changing(_ selected: Line, to delivery: Delivery) -> [Line] {
         map { line in
             var next = line
-            if next.id == selected.id { next.delivery = delivery }
+            if next.id == selected.id {
+                next.delivery = delivery
+                next.failure = nil
+            }
             return next
         }
     }

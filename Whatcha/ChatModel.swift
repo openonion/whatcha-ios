@@ -37,6 +37,7 @@ final class ChatModel: ObservableObject {
         let fileName = isolated.map { "test-chat-\($0.uuidString).json" } ?? "chat.json"
         store = ChatStore(url: directory.appendingPathComponent(fileName))
         var saved = store.load()
+        saved.lines = saved.lines.clearingAnsweredFailures()
         saved.title = saved.childName ?? (saved.title == "小乐" ? "孩子" : saved.title)
         snapshot = saved
         self.identity = identity
