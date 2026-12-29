@@ -597,7 +597,7 @@ enum AudioSessionGate {
 }
 
 @MainActor
-private final class ChatMedia: ObservableObject {
+final class ChatMedia: ObservableObject {
     @Published private(set) var recording = false
     @Published private(set) var startingRecording = false
     @Published var error: String?
@@ -657,6 +657,7 @@ private final class ChatMedia: ObservableObject {
 
     func play(_ line: Line) {
         guard !recording else { return }
+        error = nil
         let tapStops = playingID == line.id && (synthesizer.isSpeaking || audioPlayer?.isPlaying == true)
         stopPlayback()
         guard !tapStops else { return }

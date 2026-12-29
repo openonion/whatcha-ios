@@ -499,6 +499,7 @@ extension FamilyAdminScreen {
             return String(localized: "我：\(text)")
         }
         guard let last = conversation.messages.last else { return String(localized: "已配对，打个招呼吧") }
+        if last.hasVoice == true { return String(localized: "语音消息") }
         if last.hasPhoto == true { return String(localized: "照片") }
         return last.sender == "user" ? last.text : String(localized: "AI 代答 · \(last.text)")
     }

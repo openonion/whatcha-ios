@@ -37,6 +37,8 @@ struct FamilyConversation: Decodable, Identifiable, Hashable {
         let text: String
         let at: Int64?
         var hasPhoto: Bool?
+        var hasVoice: Bool?
+        var mediaID: String?
         var sessionID: String?
     }
 
