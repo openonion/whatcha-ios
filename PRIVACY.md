@@ -12,7 +12,7 @@ Whatcha lets family members pair and exchange messages. The child can send a rep
 
 - The conversation: your messages, the agent's replies and the session ID.
 - The pairing: the agent's address and the invite code from the 口令.
-- The phone's own Ed25519 signing key, created on first launch and kept in the iOS Keychain on this device only.
+- The phone's own Ed25519 signing key, created when you first open parent mode and kept in the iOS Keychain on this device only.
 - Photos and recordings you choose to send are kept with the conversation. The child-side administrator connection is saved in the iOS Keychain on that device only.
 
 iOS may include the conversation and the pairing in your device backup. Deleting the app removes them; iOS may keep the Keychain key, which never leaves the phone.
@@ -33,6 +33,8 @@ The relay forwards messages and does not keep their content. Like any server, it
 
 For invitations, direct replies and child management, the app also uses the family's HTTPS service. If the child enables iPhone reminders, that service registers the device token and sends Apple a generic alert. The alert contains no message text or sender name.
 
+Messages, selected photos, voice recordings and device identifiers (including the optional push token) are linked to your device or family pairing. They are used only for app functionality, never for tracking.
+
 **Contact**
 
 Questions or requests: open an issue at https://github.com/openonion/whatcha-ios/issues.
@@ -45,7 +47,7 @@ Questions or requests: open an issue at https://github.com/openonion/whatcha-ios
 
 - 对话：你发的消息、智能体的回复和会话编号。
 - 配对：口令里的智能体地址和邀请码。
-- 手机自己的 Ed25519 签名密钥，首次打开时生成，只保存在这台设备的 iOS 钥匙串里。
+- 手机自己的 Ed25519 签名密钥，首次打开家长端时生成，只保存在这台设备的 iOS 钥匙串里。
 - 选中并发送的照片和录音随会话一起保存在本机。孩子端的管理员连接仅保存在本机 iOS 钥匙串。
 
 iOS 可能把对话和配对放进设备备份。删除 App 会删掉它们；钥匙串里的密钥可能被 iOS 保留，但它从不离开手机。
@@ -65,6 +67,8 @@ App 通过加密连接（TLS）连到公共中继 oo.openonion.ai，再由它转
 中继只转发消息，不保存消息内容。连接期间能看到你的 IP 地址。家庭服务会接收消息并保存会话。服务使用其配置的 AI 和转写服务处理相关消息和获准共享的笔记，生成回复或转写结果。
 
 配对邀请、本人回复和孩子端管理也会连接家庭的 HTTPS 服务。孩子开启 iPhone 提醒后，家庭服务会注册设备令牌，并通过 Apple 发送通用提醒。提醒不含消息正文或发件人姓名。
+
+消息、选中发送的照片、语音和设备标识符（包括可选的推送令牌）与设备或家庭配对关联，仅用于提供 App 功能，不用于追踪。
 
 **联系我们**
 

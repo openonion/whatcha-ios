@@ -2,19 +2,28 @@ import XCTest
 import UIKit
 
 final class LaunchTests: XCTestCase {
+    func testEnglishRolePickerIncludesPrivacyPolicy() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uitest-role-picker", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(app.buttons["I’m a parent"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["I’m a child · Manage family"].exists)
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "Privacy policy").firstMatch.exists)
+    }
+
     func testPhysicalPushRegistration() throws {
         guard ProcessInfo.processInfo.environment["WHATCHA_PHYSICAL_PUSH"] == "1" else {
             throw XCTSkip("Opt-in Apple sandbox push registration on a test phone.")
         }
         let app = XCUIApplication()
-        app.launchArguments = ["-uitest-role-picker", "-uitest-apns-registration"]
+        app.launchArguments = ["-AppleLanguages", "(en)", "-uitest-role-picker", "-uitest-apns-registration"]
         app.launch()
         let alert = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
         if alert.waitForExistence(timeout: 5) {
             let allow = alert.buttons.matching(NSPredicate(format: "label IN %@", ["Allow", "允许"])).firstMatch
             if allow.exists { allow.tap() }
         }
-        XCTAssertTrue(app.buttons["我是家长"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["I’m a parent"].waitForExistence(timeout: 10))
         let registration = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in alert.exists }, object: nil)
         _ = XCTWaiter.wait(for: [registration], timeout: 7)
     }
@@ -27,10 +36,10 @@ final class LaunchTests: XCTestCase {
         }
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["-uitest-role-picker"]
+        app.launchArguments = ["-AppleLanguages", "(en)", "-uitest-role-picker"]
         app.launchEnvironment["WHATCHA_TEST_CHILD_CONNECTION"] = "test-\(UUID().uuidString)"
         app.launch()
-        app.buttons["我是孩子 · 管理家人"].tap()
+        app.buttons["I’m a child · Manage family"].tap()
         let setup = app.buttons["family-setup-paste"]
         XCTAssertTrue(setup.waitForExistence(timeout: 5))
         UIPasteboard.general.string = "在干嘛 · 管理邀请\n家庭服务：\(origin)\n管理口令：\(token)"
@@ -42,16 +51,16 @@ final class LaunchTests: XCTestCase {
         keepScreenshot(app, named: "child-family-list")
         parent.tap()
         XCTAssertTrue(app.staticTexts["Review question"].waitForExistence(timeout: 6))
-        let draft = app.descendants(matching: .any).matching(identifier: "写给Review Parent").firstMatch
+        let draft = app.descendants(matching: .any).matching(identifier: "child-draft").firstMatch
         XCTAssertTrue(draft.exists)
         draft.tap()
         let reply = "Reply \(UUID().uuidString.prefix(8))"
         draft.typeText(reply)
-        app.buttons["发送"].tap()
+        app.buttons["Send"].tap()
         XCTAssertTrue(app.staticTexts[reply].waitForExistence(timeout: 10))
         keepScreenshot(app, named: "child-direct-reply")
         app.navigationBars.buttons.firstMatch.tap()
-        let signOut = app.buttons["退出管理员连接"]
+        let signOut = app.buttons["Disconnect as admin"]
         if !signOut.isHittable { app.swipeUp() }
         signOut.tap()
         XCTAssertTrue(setup.waitForExistence(timeout: 5))
@@ -68,46 +77,46 @@ final class LaunchTests: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication()
         let testID = UUID().uuidString
-        app.launchArguments = ["-uitest-role-picker"]
+        app.launchArguments = ["-AppleLanguages", "(en)", "-uitest-role-picker"]
         app.launchEnvironment["WHATCHA_TEST_CHAT_STORE"] = testID
         app.launchEnvironment["WHATCHA_TEST_CHILD_CONNECTION"] = "test-\(testID)"
         app.launch()
         let invitation = generate ? nil : env["WHATCHA_TEST_PARENT_INVITE"]
         if generate {
-            app.buttons["我是孩子 · 管理家人"].tap()
+            app.buttons["I’m a child · Manage family"].tap()
             paste("家庭服务：\(origin)\n管理口令：\(token)", into: app.buttons["family-setup-paste"])
-            let add = app.buttons["添加家人"]
+            let add = app.buttons["Add family member"]
             if add.waitForExistence(timeout: 3) { add.tap() }
             let label = app.textFields["family-invite-label"]
             XCTAssertTrue(label.waitForExistence(timeout: 10))
             label.tap()
             label.typeText("Sprint Parent")
-            app.buttons["生成配对口令"].tap()
+            app.buttons["Create pairing code"].tap()
             let copy = app.buttons["copy-family-invite"]
             XCTAssertTrue(copy.waitForExistence(timeout: 10))
             copy.tap()
             keepScreenshot(app, named: "child-invite")
-            if !app.buttons["选择身份"].isHittable { app.swipeUp() }
-            app.buttons["选择身份"].tap()
+            if !app.buttons["Choose role"].isHittable { app.swipeUp() }
+            app.buttons["Choose role"].tap()
         }
-        app.buttons["我是家长"].tap()
+        app.buttons["I’m a parent"].tap()
         paste(invitation, into: app.buttons["pairing-paste"])
 
-        let composer = app.descendants(matching: .any).matching(identifier: "消息").firstMatch
+        let composer = app.descendants(matching: .any).matching(identifier: "parent-draft").firstMatch
         XCTAssertTrue(composer.waitForExistence(timeout: 35))
         composer.tap()
         composer.typeText("What were you working on this morning?")
-        app.buttons["发送"].tap()
+        app.buttons["Send"].tap()
         let ai = app.descendants(matching: .any).matching(NSPredicate(
-            format: "label CONTAINS %@ AND label CONTAINS %@", "小雨，AI 代答", "库存"
+            format: "identifier == %@ AND label CONTAINS %@", "ai-reply", "库存"
         )).firstMatch
         XCTAssertTrue(ai.waitForExistence(timeout: 90))
         assertVisibleReply(ai, above: composer)
         keepScreenshot(app, named: "parent-keyboard")
 
-        app.buttons["关于"].tap()
-        app.buttons["选择身份"].tap()
-        app.buttons["我是孩子 · 管理家人"].tap()
+        app.buttons["About"].tap()
+        app.buttons["Choose role"].tap()
+        app.buttons["I’m a child · Manage family"].tap()
         if !generate {
             paste("家庭服务：\(origin)\n管理口令：\(token)", into: app.buttons["family-setup-paste"])
         }
@@ -117,20 +126,20 @@ final class LaunchTests: XCTestCase {
         XCTAssertTrue(family.waitForExistence(timeout: 15))
         keepScreenshot(app, named: "family-inbox")
         family.tap()
-        let childDraft = app.descendants(matching: .any).matching(identifier: "写给Sprint Parent").firstMatch
+        let childDraft = app.descendants(matching: .any).matching(identifier: "child-draft").firstMatch
         XCTAssertTrue(childDraft.waitForExistence(timeout: 7))
         childDraft.tap()
         let reply = "Reply \(testID.prefix(8))"
         childDraft.typeText(reply)
-        app.buttons["发送"].tap()
+        app.buttons["Send"].tap()
         XCTAssertTrue(app.staticTexts[reply].waitForExistence(timeout: 10))
         keepScreenshot(app, named: "child-sprint-reply")
         app.navigationBars.buttons.firstMatch.tap()
-        if !app.buttons["选择身份"].isHittable { app.swipeUp() }
-        app.buttons["选择身份"].tap()
-        app.buttons["我是家长"].tap()
+        if !app.buttons["Choose role"].isHittable { app.swipeUp() }
+        app.buttons["Choose role"].tap()
+        app.buttons["I’m a parent"].tap()
         let direct = app.descendants(matching: .any).matching(
-            NSPredicate(format: "label == %@", "小雨，本人：\(reply)")
+            NSPredicate(format: "identifier == %@ AND label ENDSWITH %@", "child-reply", reply)
         ).firstMatch
         XCTAssertTrue(direct.waitForExistence(timeout: 15))
         XCTAssertTrue(ai.exists)
@@ -138,16 +147,16 @@ final class LaunchTests: XCTestCase {
         assertVisibleReply(ai, above: composer)
         keepScreenshot(app, named: "parent-both-sources")
 
-        app.buttons["关于"].tap()
-        app.buttons["重新配对"].tap()
-        app.buttons["重新配对"].tap()
+        app.buttons["About"].tap()
+        app.buttons["Pair again"].tap()
+        app.buttons["Pair again"].tap()
         paste(invitation, into: app.buttons["pairing-paste"])
-        XCTAssertTrue(app.staticTexts["口令过期或用过了，\n请孩子重新发一条"].waitForExistence(timeout: 20))
-        app.buttons["返回原来的聊天"].tap()
+        XCTAssertTrue(app.staticTexts["This code expired or was already used.\nAsk your child for a new one."].waitForExistence(timeout: 20))
+        app.buttons["Return to previous chat"].tap()
         XCTAssertTrue(direct.waitForExistence(timeout: 15))
         app.terminate()
         app.launch()
-        app.buttons["我是家长"].tap()
+        app.buttons["I’m a parent"].tap()
         XCTAssertTrue(direct.waitForExistence(timeout: 15))
         XCTAssertTrue(ai.exists)
         assertVisibleReply(direct, above: composer)
@@ -172,26 +181,26 @@ final class LaunchTests: XCTestCase {
 
     func testFirstLaunchMakesParentEntryProminentAndChildEntryReachable() {
         let app = XCUIApplication()
-        app.launchArguments = ["-uitest-role-picker"]
+        app.launchArguments = ["-AppleLanguages", "(en)", "-uitest-role-picker"]
         app.launch()
-        let parent = app.buttons["我是家长"]
-        let child = app.buttons["我是孩子 · 管理家人"]
+        let parent = app.buttons["I’m a parent"]
+        let child = app.buttons["I’m a child · Manage family"]
         XCTAssertTrue(parent.waitForExistence(timeout: 5))
         XCTAssertTrue(child.isHittable)
         XCTAssertGreaterThan(parent.frame.width, child.frame.width)
         XCTAssertGreaterThanOrEqual(child.frame.height, 44)
         keepScreenshot(app, named: "family-role-picker")
         child.tap()
-        XCTAssertTrue(app.navigationBars["家人管理"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Manage family"].waitForExistence(timeout: 5))
         let copy = app.buttons["copy-install-prompt"]
         XCTAssertTrue(copy.isHittable)
         keepScreenshot(app, named: "install-start")
         copy.tap()
-        XCTAssertTrue(app.buttons["已复制，去电脑粘贴"].exists)
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label == %@", "Copied. Paste on your computer.")).firstMatch.exists)
         keepScreenshot(app, named: "install-guide")
         XCTAssertTrue(app.buttons["family-setup-paste"].exists)
-        if !app.buttons["选择身份"].isHittable { app.swipeUp() }
-        app.buttons["选择身份"].tap()
+        if !app.buttons["Choose role"].isHittable { app.swipeUp() }
+        app.buttons["Choose role"].tap()
         parent.tap()
         XCTAssertTrue(app.buttons["pairing-paste"].waitForExistence(timeout: 5))
     }
@@ -239,10 +248,11 @@ final class LaunchTests: XCTestCase {
         }
         continueAfterFailure = false
         let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)"]
         // No DEBUG launch seams: exercise the installed Release build and its
         // normal pairing and persistence. The host supplies the review clipboard.
         app.launch()
-        let parent = app.buttons["我是家长"]
+        let parent = app.buttons["I’m a parent"]
         if parent.exists { parent.tap() }
         let paste = app.buttons["pairing-paste"]
         XCTAssertTrue(paste.waitForExistence(timeout: 10))
@@ -251,17 +261,17 @@ final class LaunchTests: XCTestCase {
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let allowPaste = springboard.buttons["Allow Paste"]
         if allowPaste.waitForExistence(timeout: 3) { allowPaste.tap() }
-        let composer = app.descendants(matching: .any).matching(identifier: "消息").firstMatch
+        let composer = app.descendants(matching: .any).matching(identifier: "parent-draft").firstMatch
         XCTAssertTrue(composer.waitForExistence(timeout: 30))
         composer.tap()
         composer.typeText("在干嘛")
-        app.buttons["发送"].tap()
+        app.buttons["Send"].tap()
         let firstAnswer = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "今天我在图书馆整理读书笔记")).firstMatch
         XCTAssertTrue(firstAnswer.waitForExistence(timeout: 30))
         keepScreenshot(app, named: "physical-first-reply")
         composer.tap()
         composer.typeText("最近怎么样？")
-        app.buttons["发送"].tap()
+        app.buttons["Send"].tap()
         let secondAnswer = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "这是小乐的演示回复")).firstMatch
         XCTAssertTrue(secondAnswer.waitForExistence(timeout: 30))
         keepScreenshot(app, named: "physical-second-reply")
@@ -269,8 +279,8 @@ final class LaunchTests: XCTestCase {
         app.launch()
         XCTAssertTrue(secondAnswer.waitForExistence(timeout: 15))
         XCTAssertTrue(firstAnswer.exists)
-        app.buttons["关于"].tap()
-        XCTAssertTrue(app.buttons["隐私政策"].waitForExistence(timeout: 5))
+        app.buttons["About"].tap()
+        XCTAssertTrue(app.buttons["Privacy policy"].waitForExistence(timeout: 5))
         keepScreenshot(app, named: "physical-reopened-privacy")
     }
 
@@ -281,9 +291,9 @@ final class LaunchTests: XCTestCase {
         add(attachment)
     }
 
-    func testUnpairedPasteIsChineseAndDoesNotAskPermission() {
+    func testUnpairedPasteDoesNotAskPermission() {
         let app = XCUIApplication()
-        app.launchArguments = ["-uitest-unpaired", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launchArguments = ["-uitest-unpaired", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         defer { app.terminate() }
         let paste = app.buttons["pairing-paste"]
@@ -303,7 +313,7 @@ final class LaunchTests: XCTestCase {
                 app.terminate()
                 app.launch()
             }
-            XCTAssertFalse(app.staticTexts["没找到口令。请复制孩子发来的整条邀请，再点「粘贴」。"].exists)
+            XCTAssertFalse(app.staticTexts["No code found. Copy the entire invitation from your child and tap Paste."].exists)
             pasteFreshText(in: app, at: CGVector(dx: point.0, dy: point.1))
         }
         let invalidPaste = XCTAttachment(screenshot: app.screenshot())
@@ -324,20 +334,20 @@ final class LaunchTests: XCTestCase {
         let permission = XCTNSPredicateExpectation(
             predicate: NSPredicate { _, _ in springboard.alerts.count + app.alerts.count > 0 }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [permission], timeout: 3), .timedOut)
-        XCTAssertTrue(app.staticTexts["没找到口令。请复制孩子发来的整条邀请，再点「粘贴」。"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "消息").firstMatch.exists)
+        XCTAssertTrue(app.staticTexts["No code found. Copy the entire invitation from your child and tap Paste."].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "parent-draft").firstMatch.exists)
         print("pairing-paste alerts: \(springboard.alerts.count + app.alerts.count)")
     }
 
     func testCopiedInstallPromptHasNoManagementSecret() {
         let app = XCUIApplication()
-        app.launchArguments = ["-uitest-role-picker"]
+        app.launchArguments = ["-AppleLanguages", "(en)", "-uitest-role-picker"]
         app.launch()
-        app.buttons["我是孩子 · 管理家人"].tap()
+        app.buttons["I’m a child · Manage family"].tap()
         let copy = app.buttons["copy-install-prompt"]
         XCTAssertTrue(copy.waitForExistence(timeout: 5))
         copy.tap()
-        XCTAssertTrue(app.buttons["已复制，去电脑粘贴"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label == %@", "Copied. Paste on your computer.")).firstMatch.waitForExistence(timeout: 3))
         keepScreenshot(app, named: "install-prompt-copied")
     }
 
@@ -351,46 +361,46 @@ final class LaunchTests: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication()
         let testID = UUID().uuidString
-        app.launchArguments = ["-uitest-role-picker"]
+        app.launchArguments = ["-AppleLanguages", "(en)", "-uitest-role-picker"]
         app.launchEnvironment["WHATCHA_TEST_CHAT_STORE"] = testID
         app.launchEnvironment["WHATCHA_TEST_CHILD_CONNECTION"] = "test-\(testID)"
         app.launch()
         if env["WHATCHA_TEST_GENERATE_INVITE"] == "1" {
-            app.buttons["我是孩子 · 管理家人"].tap()
+            app.buttons["I’m a child · Manage family"].tap()
             paste("家庭服务：\(origin)\n管理口令：\(token)", into: app.buttons["family-setup-paste"])
-            let add = app.buttons["添加家人"]
+            let add = app.buttons["Add family member"]
             if add.waitForExistence(timeout: 3) { add.tap() }
             let label = app.textFields["family-invite-label"]
             XCTAssertTrue(label.waitForExistence(timeout: 10))
             label.tap()
             label.typeText("Record Parent")
-            app.buttons["生成配对口令"].tap()
+            app.buttons["Create pairing code"].tap()
             let copy = app.buttons["copy-family-invite"]
             XCTAssertTrue(copy.waitForExistence(timeout: 10))
             copy.tap()
-            if !app.buttons["选择身份"].isHittable { app.swipeUp() }
-            app.buttons["选择身份"].tap()
+            if !app.buttons["Choose role"].isHittable { app.swipeUp() }
+            app.buttons["Choose role"].tap()
         }
-        app.buttons["我是家长"].tap()
+        app.buttons["I’m a parent"].tap()
         paste(env["WHATCHA_TEST_PARENT_INVITE"], into: app.buttons["pairing-paste"])
-        let record = app.buttons["录音"]
+        let record = app.buttons["record-message"]
         XCTAssertTrue(record.waitForExistence(timeout: 35))
         record.tap()
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let allow = springboard.buttons.matching(NSPredicate(format: "label IN %@", ["Allow", "允许", "OK"])).firstMatch
         if allow.waitForExistence(timeout: 3) { allow.tap() }
         let settled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            app.buttons["取消录音"].exists
-                || app.staticTexts["录音未开始，请重试。"].exists
-                || app.staticTexts["无法录音。请在设置中允许「在干嘛」使用麦克风。"].exists
+            app.buttons["Cancel recording"].exists
+                || app.staticTexts["Recording didn’t start. Try again."].exists
+                || app.staticTexts["To record a message, allow microphone access for Whatcha in Settings."].exists
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: 8), .completed)
-        XCTAssertTrue(app.buttons["关于"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.buttons["关于"].isHittable)
-        app.buttons["关于"].tap()
-        XCTAssertTrue(app.buttons["隐私政策"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["About"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["About"].isHittable)
+        app.buttons["About"].tap()
+        XCTAssertTrue(app.buttons["Privacy policy"].waitForExistence(timeout: 5))
         keepScreenshot(app, named: "parent-recording-responsive")
-        if app.buttons["取消录音"].exists { app.buttons["取消录音"].tap() }
+        if app.buttons["Cancel recording"].exists { app.buttons["Cancel recording"].tap() }
     }
 
     func testUnpairedLaunchStaysInForeground() {
@@ -403,7 +413,7 @@ final class LaunchTests: XCTestCase {
             predicate: NSPredicate { _, _ in app.state != .runningForeground }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [leftForeground], timeout: 3), .timedOut)
         XCTAssertTrue(app.buttons["pairing-paste"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "消息").firstMatch.exists)
+        XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "parent-draft").firstMatch.exists)
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.lifetime = .keepAlways
         add(screenshot)

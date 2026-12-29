@@ -34,11 +34,11 @@ struct FamilyConversationScreen: View {
 
     private var messages: [DisplayMessage] {
         let host = (hostMessages ?? conversation.messages).map {
-            DisplayMessage(id: "host-\($0.id)", sender: $0.sender == "user" ? conversation.label : "AI 代答",
+            DisplayMessage(id: "host-\($0.id)", sender: $0.sender == "user" ? conversation.label : String(localized: "AI 代答"),
                            text: $0.text, at: $0.at)
         }
         let sent = manual.map {
-            DisplayMessage(id: $0.id.uuidString.lowercased(), sender: "我", text: $0.text, at: $0.at)
+            DisplayMessage(id: $0.id.uuidString.lowercased(), sender: String(localized: "我"), text: $0.text, at: $0.at)
         }
         let saved = Set(sent.map(\.id))
         let direct = (sent + acknowledged.filter { !saved.contains($0.id) }).sorted {
@@ -71,7 +71,7 @@ struct FamilyConversationScreen: View {
                     ScrollView {
                         LazyVStack(spacing: 16) {
                             if timeline.isEmpty && !loading && !loadError {
-                                Text("给\(conversation.label)发第一条消息吧")
+                                Text(String(localized: "给\(conversation.label)发第一条消息吧"))
                                     .foregroundStyle(FamilyDesign.muted)
                                     .padding(.top, 32)
                             }
@@ -124,13 +124,14 @@ struct FamilyConversationScreen: View {
                 Text("消息超过 2000 字，请分开发送。").font(.callout).foregroundStyle(FamilyDesign.danger)
             }
             HStack(alignment: .bottom, spacing: 8) {
-                TextField("写给\(conversation.label)", text: $draft, axis: .vertical)
+                TextField(String(localized: "写给\(conversation.label)"), text: $draft, axis: .vertical)
                     .lineLimit(1...4)
+                    .accessibilityIdentifier("child-draft")
                     .focused($typing)
                     .padding(.leading, 12)
                     .padding(.vertical, 12)
                     .disabled(busy)
-                Button(busy ? "发送中…" : "发送") { Task { await send(parent: parent) } }
+                Button(busy ? String(localized: "发送中…") : String(localized: "发送")) { Task { await send(parent: parent) } }
                     .buttonStyle(FamilyAction(.confirm, height: 44))
                     .fixedSize()
                     .disabled(busy || !(1...2000).contains(text.count))
@@ -214,7 +215,7 @@ struct FamilyConversationScreen: View {
             let receipt: Receipt = try await connection.request("family/child-messages", body: body)
             guard receipt.id == outgoing.id else { throw URLError(.badServerResponse) }
             if !acknowledged.contains(where: { $0.id == receipt.id }) {
-                acknowledged.append(DisplayMessage(id: receipt.id, sender: "我", text: outgoing.text,
+                acknowledged.append(DisplayMessage(id: receipt.id, sender: String(localized: "我"), text: outgoing.text,
                                                     at: Int64(Date().timeIntervalSince1970 * 1000)))
             }
             try? FileManager.default.removeItem(at: path)
@@ -224,7 +225,7 @@ struct FamilyConversationScreen: View {
             error = nil
             await refresh()
         } catch {
-            self.error = "未能确认发送，请点「发送」重试。"
+            self.error = String(localized: "未能确认发送，请点「发送」重试。")
         }
     }
 }

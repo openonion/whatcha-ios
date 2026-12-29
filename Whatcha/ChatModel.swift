@@ -20,11 +20,14 @@ final class ChatModel: ObservableObject {
     private var replacementName: String?
 
     var lines: [Line] { snapshot.lines }
-    var header: String { headerTitle(snapshot.title, lines: lines, status: status) }
+    var displayName: String {
+        snapshot.childName == nil && snapshot.title == "孩子" ? String(localized: "孩子") : snapshot.title
+    }
+    var header: String { status == .connecting ? String(localized: "\(displayName)(连接中…)") : displayName }
     var needsPairing: Bool { canPastePairing(pairing, status: status) }
     var childMessagesOrigin: URL? { pairing?.accepted == true ? pairing?.familyOrigin : nil }
 
-    init() {
+    init(identity: Identity) {
         let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         #if DEBUG
         let isolated = ProcessInfo.processInfo.environment["WHATCHA_TEST_CHAT_STORE"].flatMap(UUID.init(uuidString:))
@@ -36,7 +39,7 @@ final class ChatModel: ObservableObject {
         var saved = store.load()
         saved.title = saved.childName ?? (saved.title == "小乐" ? "孩子" : saved.title)
         snapshot = saved
-        identity = Identity.loadFromKeychain()
+        self.identity = identity
         status = .unpaired
         #if DEBUG
         let unpairedTest = ProcessInfo.processInfo.arguments.contains("-uitest-unpaired")
@@ -61,7 +64,7 @@ final class ChatModel: ObservableObject {
 
     func paste(_ text: String) {
         guard needsPairing else { return }
-        pairingError = pairingPasteHint(pairing, status: status, text: text)
+        pairingError = pairingPasteHint(pairing, status: status, text: text).map { NSLocalizedString($0, comment: "") }
         if replacingPairing {
             guard pairingError == nil,
                   let proposed = pairingAfterPaste(pairing, status: status, text: text),
@@ -154,7 +157,7 @@ final class ChatModel: ObservableObject {
                 guard !Task.isCancelled, childMessagesOrigin == origin, pairing?.agent == agent else { return }
                 let code = (response as? HTTPURLResponse)?.statusCode
                 if code == 403, (try? JSONDecoder().decode(FamilyAccess.self, from: data))?.revoked == true {
-                    resetPairing(message: "此前的家人配对已撤销，请孩子重新发送口令。")
+                    resetPairing(message: String(localized: "此前的家人配对已撤销，请孩子重新发送口令。"))
                     return
                 }
                 guard code == 200 else { throw URLError(.badServerResponse) }
@@ -188,7 +191,7 @@ final class ChatModel: ObservableObject {
         start(previous)
     }
 
-    func needsClipboardRetry() { pairingError = "没能读取口令，请重新复制后再点「粘贴」。" }
+    func needsClipboardRetry() { pairingError = String(localized: "没能读取口令，请重新复制后再点「粘贴」。") }
 
     private func resetPairing(message: String? = nil) {
         retry?.cancel()
@@ -216,7 +219,7 @@ final class ChatModel: ObservableObject {
         if replacingPairing {
             switch event {
             case .connected, .refused: break
-            case .error: pairingError = "没能连接到新的家庭服务。可重试或返回原来的聊天。"; return
+            case .error: pairingError = String(localized: "没能连接到新的家庭服务。可重试或返回原来的聊天。"); return
             default: return
             }
         }
