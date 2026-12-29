@@ -39,10 +39,11 @@ struct ChatScreen: View {
                 model.beginPairingReplacement()
             }
         }
+        .onDisappear { media.cancelRecording() }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active {
                 typing = false
-                media.cancelRecording()
+                if phase == .background || media.recording { media.cancelRecording() }
             }
         }
         .task(id: scenePhase == .active ? model.childMessagesOrigin : nil) {
@@ -59,14 +60,13 @@ struct ChatScreen: View {
         .task(id: selection) {
             guard let selection else { return }
             do {
-                guard let data = try await selection.loadTransferable(type: Data.self),
-                      let jpeg = ChatMedia.photo(data) else { throw CocoaError(.fileReadCorruptFile) }
-                try Task.checkCancellation()
+                let jpeg = try await ChatMedia.loadPhoto(selection)
+                guard !Task.isCancelled, self.selection == selection else { return }
+                media.error = nil
                 previewIsDraft = true
                 preview = jpeg
-            } catch is CancellationError {
-                return
             } catch {
+                if Task.isCancelled { return }
                 media.error = String(localized: "无法读取这张照片，请重新选择。")
             }
             self.selection = nil
@@ -96,6 +96,17 @@ struct ChatScreen: View {
 
     private var unpaired: some View {
         VStack(spacing: 0) {
+            if model.replacingPairing {
+                Button("返回原来的聊天") {
+                    invitation = nil
+                    model.cancelPairingReplacement()
+                }
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 16).frame(maxWidth: .infinity, minHeight: 48)
+                .padding(.vertical, 8)
+                .accessibilityIdentifier("previous-chat")
+            }
             if model.status == .refused { statusStrip(String(localized: "邀请过期或用过了，\n请孩子重新发一条")) }
             if model.status == .offline, let trouble = statusText(model.status) { statusStrip(NSLocalizedString(trouble, comment: "")) }
             pairingPrompt
@@ -106,9 +117,10 @@ struct ChatScreen: View {
         GeometryReader { geometry in
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    Text(String(localized: "复制孩子发来的整条邀请，\n再点下方「粘贴」"))
-                        .font(FamilyDesign.title)
-                        .lineSpacing(8)
+                    Text(largeText ? String(localized: "粘贴孩子发来的邀请")
+                         : String(localized: "复制孩子发来的整条邀请，\n再点下方「粘贴」"))
+                        .font(largeText ? FamilyDesign.body : FamilyDesign.title)
+                        .lineSpacing(largeText ? 2 : 8)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                     FamilyPasteControl(identifier: "pairing-paste", onPaste: { value in
@@ -142,7 +154,6 @@ struct ChatScreen: View {
                             .multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    if model.replacingPairing { Button("返回原来的聊天") { model.cancelPairingReplacement() } }
                     VStack(alignment: .leading, spacing: 12) {
                         Button("选择身份", action: switchRole)
                         Button("隐私政策") { privacy = true }
@@ -300,7 +311,7 @@ struct ChatScreen: View {
             if !largeText, let error = media.error {
                 Text(error).font(.footnote).foregroundStyle(FamilyDesign.danger).padding(.horizontal, 12)
             }
-            if selection != nil { ProgressView("选一张照片发给家人") }
+            if selection != nil { PhotoLoading { selection = nil } }
             HStack(spacing: 12) {
                 if media.recording {
                     Button { media.cancelRecording() } label: {
@@ -315,7 +326,7 @@ struct ChatScreen: View {
                     }
                     .accessibilityIdentifier("record-message")
                     .disabled(media.startingRecording)
-                    PhotosPicker(selection: $selection, matching: .images) {
+                    PhotosPicker(selection: $selection, matching: .images, preferredItemEncoding: .current) {
                         Label("照片", image: "FamilyPicture")
                     }
                 }
@@ -404,9 +415,10 @@ struct FamilyPasteControl: UIViewRepresentable {
         // Keep the system paste action and allow its localized label to grow with Larger Text.
         let intrinsic = uiView.intrinsicContentSize
         let width = proposal.width ?? 240
+        let line = UIFont.preferredFont(forTextStyle: .body, compatibleWith: uiView.traitCollection).lineHeight
         let height = proposal.height ?? 0
         return CGSize(width: width.isFinite ? width : max(240, intrinsic.width),
-                      height: max(48, intrinsic.height, height.isFinite ? height : 0))
+                      height: max(48, ceil(line) + 24, intrinsic.height, height.isFinite ? height : 0))
     }
 
     final class Recipient: UIResponder {
@@ -466,7 +478,7 @@ private struct MessageRow: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .foregroundStyle(line.fromParent ? FamilyDesign.ink : FamilyDesign.text)
                         .background(bubbleColor, in: RoundedRectangle(cornerRadius: 14))
-                        .accessibilityLabel(String(localized: "\(sender)：\(line.text)"))
+                        .accessibilityLabel(String(localized: "\(sender)：\(spokenContent)"))
                         .accessibilityIdentifier(line.fromParent ? "parent-message" : (line.childSequence == nil ? "ai-reply" : "child-reply"))
                 }
                 .frame(maxWidth: largeText ? .infinity : (line.fromParent ? 330 : 270),
@@ -505,11 +517,17 @@ private struct MessageRow: View {
             Button(action: play) { Label(String(localized: "\(seconds) 秒"), image: "LuPlay") }
                 .buttonStyle(.plain).accessibilityHint("播放或停止语音")
         } else if !line.fromParent {
-            Button(action: play) { Text(line.text).multilineTextAlignment(.leading) }
+            Button(action: play) { Text(ChatAttachment.localizedText(line.text)).multilineTextAlignment(.leading) }
                 .buttonStyle(.plain).accessibilityHint("朗读或停止")
         } else {
-            Text(line.text)
+            Text(ChatAttachment.localizedText(line.text))
         }
+    }
+
+    private var spokenContent: String {
+        if case .photo = line.attachment { return String(localized: "照片") }
+        if case .voice(_, let seconds) = line.attachment { return String(localized: "\(seconds) 秒") }
+        return ChatAttachment.localizedText(line.text, photoPrompt: String(localized: "照片"))
     }
 
     private var sender: String {
@@ -552,64 +570,153 @@ private struct MessageRow: View {
     }
 }
 
+struct PhotoLoading: View {
+    let cancel: () -> Void
+    var body: some View {
+        HStack {
+            ProgressView()
+            Text("正在读取照片…").font(.callout)
+            Button("取消", action: cancel).frame(minHeight: 44)
+                .accessibilityIdentifier("cancel-photo-load")
+        }
+    }
+}
+
 enum AudioSessionGate {
     struct Timeout: Error {}
+    enum Failure: Error, Equatable { case noInput, prepare, start, stalled }
+    private static let queue = DispatchQueue(label: "Whatcha.recording", qos: .userInitiated)
+
+    // A blocking audio driver cannot be cancelled by a task group. The first
+    // result wins. A late recorder is still owned and cleaned up by the worker.
+    private final class Response<T: Sendable>: @unchecked Sendable {
+        private let lock = NSLock()
+        private var continuation: CheckedContinuation<T, Error>?
+
+        init(_ continuation: CheckedContinuation<T, Error>, timeout: Duration) {
+            self.continuation = continuation
+            Task.detached { [weak self] in
+                try? await Task.sleep(for: timeout)
+                self?.finish(.failure(Timeout()))
+            }
+        }
+
+        @discardableResult
+        func finish(_ result: Result<T, Error>) -> Bool {
+            lock.lock()
+            guard let target = continuation else { lock.unlock(); return false }
+            continuation = nil
+            lock.unlock()
+            target.resume(with: result)
+            return true
+        }
+
+        var expired: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return continuation == nil
+        }
+    }
 
     static func withTimeout<T: Sendable>(
         _ timeout: Duration,
         operation: @escaping @Sendable () async throws -> T
     ) async throws -> T {
         try await withCheckedThrowingContinuation { continuation in
-            let lock = NSLock()
-            var resumed = false
-            func resume(_ result: Result<T, Error>) {
-                lock.lock()
-                defer { lock.unlock() }
-                guard !resumed else { return }
-                resumed = true
-                continuation.resume(with: result)
-            }
+            let response = Response(continuation, timeout: timeout)
             Task.detached {
-                do { resume(.success(try await operation())) }
-                catch { resume(.failure(error)) }
-            }
-            Task.detached {
-                try? await Task.sleep(for: timeout)
-                resume(.failure(Timeout()))
+                do { response.finish(.success(try await operation())) }
+                catch { response.finish(.failure(error)) }
             }
         }
     }
 
-    static func startRecorder(at url: URL, timeout: Duration = .seconds(3)) async throws -> AVAudioRecorder {
-        let box = try await withTimeout(timeout) {
-            try await Task.detached(priority: .userInitiated) {
-                let session = AVAudioSession.sharedInstance()
-                try session.setCategory(.playAndRecord, mode: .default, options: .defaultToSpeaker)
-                try session.setActive(true)
-                let recorder = try AVAudioRecorder(url: url, settings: [
-                    AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 16_000,
-                    AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 32_000
-                ])
-                guard recorder.record(forDuration: 30) else { throw CocoaError(.fileWriteUnknown) }
-                return RecorderBox(recorder)
-            }.value
-        }
-        return box.recorder
+    static func validateInput(available: Bool, inputs: Int, sampleRate: Double) throws {
+        guard available, inputs > 0, sampleRate.isFinite, sampleRate > 0 else { throw Failure.noInput }
     }
 
     private struct RecorderBox: @unchecked Sendable {
         let recorder: AVAudioRecorder
-        init(_ recorder: AVAudioRecorder) { self.recorder = recorder }
     }
 
-    static func release(timeout: Duration = .seconds(2)) async {
-        _ = try? await withTimeout(timeout) {
-            try await Task.detached(priority: .utility) {
-                let session = AVAudioSession.sharedInstance()
-                try session.setActive(false, options: .notifyOthersOnDeactivation)
-                try session.setCategory(.playback, mode: .default)
-            }.value
+    // The driver can spend several seconds opening the route. Once record()
+    // returns, give the input clock its own shorter deadline on the audio queue.
+    static func waitForInputClock(timeout: Duration = .seconds(3),
+                                  expired: () -> Bool, progress: () -> TimeInterval?) throws {
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: timeout)
+        while !expired() {
+            guard let elapsed = progress(), elapsed.isFinite else { throw Failure.stalled }
+            if elapsed >= 0.1 { return }
+            guard clock.now < deadline else { throw Failure.stalled }
+            Thread.sleep(forTimeInterval: 0.05)
         }
+        throw Timeout()
+    }
+
+    static func startRecorder(at url: URL, timeout: Duration = .seconds(8)) async throws -> AVAudioRecorder {
+        let box: RecorderBox = try await withCheckedThrowingContinuation { continuation in
+            let response = Response(continuation, timeout: timeout)
+            queue.async {
+                guard !response.expired else { return }
+                let session = AVAudioSession.sharedInstance()
+                var stage = "category"
+                var pending: AVAudioRecorder?
+                do {
+                    try session.setCategory(.playAndRecord, mode: .default, options: .defaultToSpeaker)
+                    stage = "activation"
+                    try session.setActive(true)
+                    stage = "input"
+                    // Allow a newly activated route to settle after the permission sheet.
+                    for _ in 0..<6 {
+                        if response.expired { throw Timeout() }
+                        if session.isInputAvailable && !session.currentRoute.inputs.isEmpty && session.sampleRate > 0 { break }
+                        Thread.sleep(forTimeInterval: 0.05)
+                    }
+                    let rate = session.sampleRate
+                    try validateInput(available: session.isInputAvailable,
+                                      inputs: session.currentRoute.inputs.count, sampleRate: rate)
+                    guard !response.expired else { throw Timeout() }
+                    // Use the active hardware clock instead of forcing a 16 kHz input conversion.
+                    stage = "encoder"
+                    let recorder = try AVAudioRecorder(url: url, settings: [
+                        AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: rate,
+                        AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 64_000
+                    ])
+                    pending = recorder
+                    guard recorder.prepareToRecord() else { throw Failure.prepare }
+                    guard !response.expired else { throw Timeout() }
+                    stage = "record"
+                    guard recorder.record(forDuration: 30) else { throw Failure.start }
+                    // A successful record() alone can leave a zero-length simulator file.
+                    stage = "clock"
+                    try waitForInputClock(expired: { response.expired }) {
+                        recorder.isRecording ? recorder.currentTime : nil
+                    }
+                    if response.finish(.success(RecorderBox(recorder: recorder))) { return }
+                } catch {
+                    response.finish(.failure(error))
+                    #if DEBUG
+                    let reason = error as NSError
+                    NSLog("Whatcha microphone %@ failed (%@ %ld)", stage, reason.domain, reason.code)
+                    #endif
+                }
+                pending?.stop()
+                try? FileManager.default.removeItem(at: url)
+                deactivate()
+            }
+        }
+        return box.recorder
+    }
+
+    private static func deactivate() {
+        let session = AVAudioSession.sharedInstance()
+        try? session.setActive(false, options: .notifyOthersOnDeactivation)
+        try? session.setCategory(.playback, mode: .default)
+    }
+
+    static func release() {
+        queue.async { deactivate() }
     }
 }
 
@@ -624,12 +731,36 @@ final class ChatMedia: ObservableObject {
     private var playingID: UUID?
     private var started = Date()
 
+    private var startID: UUID?
+
     func startRecording() async {
         guard !recording, !startingRecording else { return }
+        let id = UUID()
+        startID = id
         startingRecording = true
-        defer { startingRecording = false }
+        defer { startingRecording = false; startID = nil }
         error = nil
-        guard await AVAudioApplication.requestRecordPermission() else {
+        #if DEBUG
+        #if targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("-uitest-stalled-microphone") {
+            do {
+                try await AudioSessionGate.withTimeout(.seconds(2)) {
+                    try AudioSessionGate.waitForInputClock(timeout: .milliseconds(300), expired: { false }) { 0 }
+                }
+            } catch {
+                if startID == id { showFailure(error) }
+            }
+            return
+        }
+        #endif
+        if ProcessInfo.processInfo.arguments.contains("-uitest-no-microphone") {
+            showFailure(AudioSessionGate.Failure.noInput)
+            return
+        }
+        #endif
+        let allowed = await AVAudioApplication.requestRecordPermission()
+        guard startID == id else { return }
+        guard allowed else {
             error = String(localized: "无法录音。请在设置中允许「在干嘛」使用麦克风。")
             return
         }
@@ -638,12 +769,26 @@ final class ChatMedia: ObservableObject {
         do {
             let newRecorder = try await AudioSessionGate.startRecorder(at: url)
             recorder = newRecorder
+            guard startID == id else { cancelRecording(); return }
             started = Date()
             recording = true
         } catch {
-            try? FileManager.default.removeItem(at: url)
-            await AudioSessionGate.release()
-            self.error = String(localized: "录音未开始，请重试。")
+            if startID == id { showFailure(error) }
+        }
+    }
+
+    private func showFailure(_ failure: Error) {
+        switch failure {
+        case AudioSessionGate.Failure.noInput:
+            error = String(localized: "没有可用的麦克风，请检查音频输入。")
+        case is AudioSessionGate.Timeout, AudioSessionGate.Failure.stalled:
+            #if targetEnvironment(simulator)
+            error = String(localized: "模拟器未收到音频，请检查 Mac 的麦克风权限和输入设备。")
+            #else
+            error = String(localized: "麦克风没有响应，请检查音频输入后重试。")
+            #endif
+        default:
+            error = String(localized: "录音未开始，请重试。")
         }
     }
 
@@ -660,6 +805,7 @@ final class ChatMedia: ObservableObject {
     }
 
     func cancelRecording() {
+        startID = nil
         guard let recorder else { return }
         stopRecording()
         try? FileManager.default.removeItem(at: recorder.url)
@@ -669,7 +815,7 @@ final class ChatMedia: ObservableObject {
         recorder?.stop()
         recorder = nil
         recording = false
-        Task { await AudioSessionGate.release() }
+        AudioSessionGate.release()
     }
 
     func play(_ line: Line) {
@@ -687,7 +833,7 @@ final class ChatMedia: ObservableObject {
                 self.error = String(localized: "无法播放这条语音。")
             }
         } else {
-            let utterance = AVSpeechUtterance(string: line.text)
+            let utterance = AVSpeechUtterance(string: ChatAttachment.localizedText(line.text))
             utterance.voice = AVSpeechSynthesisVoice(language: Bundle.main.preferredLocalizations.first == "en" ? "en-US" : "zh-CN")
             synthesizer.speak(utterance)
         }
@@ -697,6 +843,17 @@ final class ChatMedia: ObservableObject {
         audioPlayer?.stop()
         synthesizer.stopSpeaking(at: .immediate)
         playingID = nil
+    }
+
+    // Keep image decoding and JPEG compression off the UI executor. The
+    // picker hands over its current format without an extra conversion.
+    nonisolated static func loadPhoto(_ item: PhotosPickerItem) async throws -> Data {
+        guard let data = try await item.loadTransferable(type: Data.self) else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        try Task.checkCancellation()
+        guard let jpeg = photo(data) else { throw CocoaError(.fileReadCorruptFile) }
+        return jpeg
     }
 
     nonisolated static func photo(_ data: Data) -> Data? {

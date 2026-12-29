@@ -44,6 +44,11 @@
 "等回复" = "Awaiting reply";
 "无法录音。请在设置中允许「在干嘛」使用麦克风。" = "To record a message, allow microphone access for Whatcha in Settings.";
 "录音未开始，请重试。" = "Recording didn’t start. Try again.";
+"粘贴孩子发来的邀请" = "Paste your child’s invitation";
+"正在读取照片…" = "Loading photo…";
+"没有可用的麦克风，请检查音频输入。" = "No microphone available. Check the audio input.";
+"麦克风没有响应，请检查音频输入后重试。" = "Microphone not responding. Check the audio input and try again.";
+"模拟器未收到音频，请检查 Mac 的麦克风权限和输入设备。" = "No audio from Simulator. Check microphone access and input on your Mac.";
 "录音太短或无法读取，请再录一次。" = "The recording was too short or couldn’t be read. Record it again.";
 "无法播放这条语音。" = "Couldn’t play this voice message.";
 "在电脑上安装" = "Set up on your computer";
@@ -155,3 +160,4 @@
 "语音消息" = "Voice message";
 "家人邀请" = "Whatcha family invitation";
 "复制整条邀请，再打开「在干嘛」。" = "Copy this entire invitation, then open Whatcha.";
+"[照片]" = "[Photo]";

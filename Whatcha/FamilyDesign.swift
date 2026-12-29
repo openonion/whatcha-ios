@@ -187,6 +187,7 @@ struct FamilyHold: View {
     let consequence: String
     let confirm: () -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var pressing = false
     @State private var confirmed = false
 
@@ -199,10 +200,19 @@ struct FamilyHold: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 12) {
                 Text(name).font(FamilyDesign.title)
                 Text(consequence)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(20)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 8) {
                 Text("按住确认")
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
                     .font(FamilyDesign.button)
                     .foregroundStyle(FamilyDesign.danger)
                     .padding().frame(maxWidth: .infinity, minHeight: 48)
@@ -210,10 +220,15 @@ struct FamilyHold: View {
                     .opacity(pressing ? 0.65 : 1)
                     .onLongPressGesture(minimumDuration: 1, perform: commit, onPressingChanged: { pressing = $0 })
                     .accessibilityAddTraits(.isButton)
+                    .accessibilityIdentifier("hold-confirm")
                     .accessibilityHint(Text(consequence))
                     .accessibilityAction(named: Text("按住确认")) { commit() }
                 Button("取消") { dismiss() }.frame(maxWidth: .infinity, minHeight: 48)
-            }.padding(24)
-        }.presentationDetents([.medium, .large])
+                    .accessibilityIdentifier("hold-cancel")
+            }
+            .padding(.horizontal, 16).padding(.vertical, 8)
+            .background(.regularMaterial)
+        }
+        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
     }
 }

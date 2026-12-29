@@ -112,14 +112,13 @@ struct FamilyConversationScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .onDisappear { media.cancelRecording() }
         .onChange(of: scenePhase) { _, phase in
-            if phase != .active { media.cancelRecording() }
+            if phase == .background || (phase != .active && media.recording) { media.cancelRecording() }
         }
         .task(id: selection) {
             guard let selection else { return }
             do {
-                guard let data = try await selection.loadTransferable(type: Data.self),
-                      let jpeg = ChatMedia.photo(data) else { throw CocoaError(.fileReadCorruptFile) }
-                try Task.checkCancellation()
+                let jpeg = try await ChatMedia.loadPhoto(selection)
+                guard !Task.isCancelled, self.selection == selection else { return }
                 attachment = FamilyMedia(.photo(jpeg))
                 media.error = nil
             } catch {
@@ -164,7 +163,7 @@ struct FamilyConversationScreen: View {
                 .frame(minHeight: 44)
             }
         } else if selection != nil {
-            ProgressView("选一张照片发给家人")
+            PhotoLoading { selection = nil }
         } else {
             HStack(spacing: 12) {
                 if media.recording {
@@ -178,7 +177,7 @@ struct FamilyConversationScreen: View {
                         Task { await media.startRecording() }
                     } label: { Label("录音", image: "LuMic") }
                     .accessibilityIdentifier("record-message")
-                    PhotosPicker(selection: $selection, matching: .images) {
+                    PhotosPicker(selection: $selection, matching: .images, preferredItemEncoding: .current) {
                         Label("照片", image: "FamilyPicture")
                     }
                 }
@@ -251,8 +250,8 @@ struct FamilyConversationScreen: View {
                     .id(voice.mediaID ?? message.id)
             }
             if let direct = message.direct { directMedia(direct, id: message.id) }
-            if message.direct == nil && message.voice == nil && !message.text.isEmpty && !(message.photo != nil && message.text == "[照片]") {
-                Text(message.text)
+            if message.direct == nil && message.voice == nil && !message.text.isEmpty && !(message.photo != nil && ChatAttachment.isPhotoPrompt(message.text)) {
+                Text(ChatAttachment.localizedText(message.text))
                     .modifier(FamilyMessageType())
                     .foregroundStyle(message.isMine ? FamilyDesign.ink : FamilyDesign.text)
                     .fixedSize(horizontal: false, vertical: true)
@@ -296,7 +295,10 @@ struct FamilyConversationScreen: View {
                 manual = received
                 let delivered = Set(received.map { $0.id.uuidString.lowercased() })
                 acknowledged.removeAll { delivered.contains($0.id) }
-                if let last = received.last { onDirect(parent, .init(text: last.text, at: last.at)) }
+                // A refresh started before a send can still end with the previous photo.
+                if acknowledged.isEmpty, let last = received.last {
+                    onDirect(parent, .init(text: last.text, at: last.at))
+                }
             }
         } catch {
             if !Task.isCancelled { loadError = true }
