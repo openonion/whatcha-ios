@@ -303,7 +303,12 @@ extension FamilyAdminScreen {
               self.connection?.url == connection.url, self.connection?.token == connection.token else { return }
         notifications.pendingTap = nil
         let available = conversations
-        let id = tap.target.conversationID(in: available.map { ($0.id, $0.parent) },
+        var target = tap.target
+        if case .conversation(let session) = target,
+           let parent = overview?.conversations.first(where: { $0.id == session })?.parent {
+            target = .parent(parent)
+        }
+        let id = target.conversationID(in: available.map { ($0.id, $0.parent) },
                                            pendingParents: overview?.handoffs?.map(\.parent) ?? [])
         if let id, let conversation = available.first(where: { $0.id == id }) {
             path = [.conversation(conversation)]
@@ -448,6 +453,7 @@ extension FamilyAdminScreen {
 
     private func preview(for conversation: FamilyConversation) -> String {
         guard let last = conversation.messages.last else { return String(localized: "已配对，打个招呼吧") }
+        if last.hasPhoto == true { return String(localized: "照片") }
         return last.sender == "user" ? last.text : String(localized: "AI 代答 · \(last.text)")
     }
 
@@ -482,7 +488,7 @@ extension FamilyAdminScreen {
     private var conversations: [FamilyConversation] {
         guard let overview else { return [] }
         let known = Set(overview.conversations.compactMap(\.parent))
-        return overview.conversations + overview.members.filter { $0.paired && !known.contains($0.id) }.map {
+        return overview.threads + overview.members.filter { $0.paired && !known.contains($0.id) }.map {
             FamilyConversation(id: "member-\($0.id)", label: $0.label, messages: [], parent: $0.id)
         }
     }
