@@ -91,3 +91,26 @@ extension ReleaseTests {
         XCTAssertEqual(threads.first?.messages.last?.hasPhoto, true)
     }
 }
+
+extension ReleaseTests {
+    func testDirectOnlyConversationReplacesGreetingAndNewerParentMessageWins() throws {
+        let saved = FamilyMember.Direct(text: "Hello", at: 10)
+        let empty = FamilyConversation(id: "1", label: "Mom", messages: [], parent: "p")
+        XCTAssertNil(empty.directPreview(saved: nil, recent: nil))
+        XCTAssertEqual(empty.directPreview(saved: saved, recent: nil), "Hello")
+        let host = FamilyConversation(id: "1", label: "Mom", messages: [
+            .init(id: "2", sender: "user", text: "Hi", at: 20)
+        ], parent: "p")
+        XCTAssertNil(host.directPreview(saved: saved, recent: nil))
+        XCTAssertEqual(host.directPreview(saved: saved, recent: .init(text: "Bye", at: 30)), "Bye")
+    }
+
+    func testReminderToggleIsAvailableAfterFailure() {
+        XCTAssertTrue(ReminderState.asking.busy)
+        XCTAssertTrue(ReminderState.registering.busy)
+        XCTAssertTrue(ReminderState.updating.busy)
+        XCTAssertFalse(ReminderState.failed("offline").busy)
+        XCTAssertFalse(ReminderState.enabled.busy)
+        XCTAssertFalse(ReminderState.disabled.busy)
+    }
+}

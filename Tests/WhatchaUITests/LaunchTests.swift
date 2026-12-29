@@ -136,6 +136,10 @@ final class LaunchTests: XCTestCase {
         XCTAssertTrue(app.staticTexts[reply].waitForExistence(timeout: 10))
         keepScreenshot(app, named: "child-sprint-reply")
         app.navigationBars.buttons.firstMatch.tap()
+        let preview = app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "family-conversation-", reply
+        )).firstMatch
+        XCTAssertTrue(preview.waitForExistence(timeout: 5))
         if !app.buttons["Choose role"].isHittable { app.swipeUp() }
         app.buttons["Choose role"].tap()
         app.buttons["I’m a parent"].tap()
