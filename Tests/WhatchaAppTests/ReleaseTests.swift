@@ -6,6 +6,25 @@ import WhatchaCore
 @testable import Whatcha
 
 final class ReleaseTests: XCTestCase {
+    @MainActor func testManagementPasteClearsOnlyTheConnectedInvite() throws {
+        let board = try XCTUnwrap(UIPasteboard.withUniqueName())
+        defer { UIPasteboard.remove(withName: board.name) }
+        let token = String(repeating: "x", count: 64)
+        board.string = token
+        let stale = board.changeCount
+        board.string = "New copy"
+        ManagementPaste.clear(board, ifUnchanged: stale)
+        ManagementPaste.clear(board, ifUnchanged: nil)
+        XCTAssertEqual(board.string, "New copy")
+        board.string = token
+        ManagementPaste.clear(board, ifUnchanged: board.changeCount)
+        XCTAssertFalse(board.hasStrings)
+        for value in [token, "管理口令：other", "家庭服务：https://example.invalid", "Mom\nDad"] {
+            XCTAssertFalse(ManagementPaste.acceptsName(value, token: token))
+        }
+        XCTAssertTrue(ManagementPaste.acceptsName("妈妈", token: token))
+    }
+
     @MainActor func testParentChatColorsFollowAppearance() {
         let light = UITraitCollection(userInterfaceStyle: .light)
         let dark = UITraitCollection(userInterfaceStyle: .dark)
@@ -160,5 +179,40 @@ extension ReleaseTests {
             URLQueryItem(name: "id", value: "current-prompt"),
             URLQueryItem(name: "mediaID", value: "revision")
         ])
+    }
+}
+
+extension ReleaseTests {
+    func testAdminConnectionRequiresReceiptFromThisInstallation() throws {
+        let id = UUID()
+        let record = Data("""
+        {"receipt":"\(id.uuidString)","connection":{"url":"https://family.invalid","token":"fake"}}
+        """.utf8)
+        XCTAssertNil(FamilyConnection.restore(record, receipt: nil))
+        XCTAssertNil(FamilyConnection.restore(record, receipt: Data(UUID().uuidString.utf8)))
+        let receipt = Data(id.uuidString.utf8)
+        XCTAssertEqual(FamilyConnection.restore(record, receipt: receipt)?.token, "fake")
+        XCTAssertNil(FamilyConnection.restore(Data(#"{"url":"https://family.invalid","token":"old"}"#.utf8), receipt: receipt))
+    }
+
+    func testReadMarkerTracksParentTurnsAcrossSessionsAndIgnoresAIReplies() {
+        let first = FamilyConversation.Message(id: "msg-1", sender: "user", text: "Hello", at: 1, sessionID: "first")
+        let ai = FamilyConversation.Message(id: "msg-2", sender: "agent", text: "Hi", at: 2)
+        let next = FamilyConversation.Message(id: "msg-1", sender: "user", text: "Hello", at: 3, sessionID: "next")
+        XCTAssertNil(FamilyConversation.lastParent(in: [ai]))
+        XCTAssertEqual(FamilyConversation.lastParent(in: [first, ai]), first)
+        XCTAssertEqual(FamilyConversation.lastParent(in: [first, ai, next]), next)
+    }
+
+    func testParentMessageCountIncludesAIAnsweredQuestionsWithoutCountingTheAI() throws {
+        let overview = try JSONDecoder().decode(FamilyOverview.self, from: Data("""
+        {"members":[],"handoffs":[],"conversations":[
+          {"id":"older","label":"Mom","messages":[{"id":"m","sender":"user","text":"Home?"},
+          {"id":"a","sender":"agent","text":"Yes"}]},
+          {"id":"today","label":"Dad","messages":[{"id":"current-prompt","sender":"user","text":"Photo","hasPhoto":true}]}
+        ]}
+        """.utf8))
+        XCTAssertEqual(overview.parentMessageCount, 2)
+        XCTAssertEqual(overview.handoffs?.count, 0)
     }
 }

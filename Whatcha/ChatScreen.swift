@@ -123,7 +123,7 @@ struct ChatScreen: View {
                         .lineSpacing(largeText ? 2 : 8)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
-                    FamilyPasteControl(identifier: "pairing-paste", onPaste: { value in
+                    FamilyPasteControl(identifier: "pairing-paste", onPaste: { value, _ in
                         if Pairing.parse(value) != nil, Pairing.childName(in: value) != nil {
                             invitation = value
                         } else {
@@ -389,7 +389,7 @@ struct AccessibleMediaButton: ButtonStyle {
 
 struct FamilyPasteControl: UIViewRepresentable {
     let identifier: String
-    var onPaste: (String) -> Void
+    var onPaste: (String, Int) -> Void
     var onFailure: () -> Void
 
     func makeCoordinator() -> Recipient { Recipient(onPaste: onPaste, onFailure: onFailure) }
@@ -422,10 +422,10 @@ struct FamilyPasteControl: UIViewRepresentable {
     }
 
     final class Recipient: UIResponder {
-        var onPaste: (String) -> Void
+        var onPaste: (String, Int) -> Void
         var onFailure: () -> Void
 
-        init(onPaste: @escaping (String) -> Void, onFailure: @escaping () -> Void) {
+        init(onPaste: @escaping (String, Int) -> Void, onFailure: @escaping () -> Void) {
             self.onPaste = onPaste
             self.onFailure = onFailure
             super.init()
@@ -438,9 +438,10 @@ struct FamilyPasteControl: UIViewRepresentable {
 
         override func paste(itemProviders: [NSItemProvider]) {
             guard let provider = itemProviders.first(where: { $0.canLoadObject(ofClass: NSString.self) }) else { return }
+            let change = UIPasteboard.general.changeCount
             provider.loadObject(ofClass: NSString.self) { object, _ in
                 DispatchQueue.main.async {
-                    if let text = object as? String { self.onPaste(text) }
+                    if let text = object as? String { self.onPaste(text, change) }
                     else { self.onFailure() }
                 }
             }

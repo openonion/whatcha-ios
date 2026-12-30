@@ -55,6 +55,12 @@ struct FamilyConversation: Decodable, Identifiable, Hashable {
     let messages: [Message]
     let parent: String?
 
+    // Only parent turns affect unread state. The session and media revision
+    // distinguish reused message slots, including a failed current prompt.
+    static func lastParent(in messages: [Message]) -> Message? {
+        messages.last { $0.sender == "user" }
+    }
+
     func directPreview(saved: FamilyMember.Direct?, recent: FamilyMember.Direct?) -> String? {
         guard let reply = [recent, saved].compactMap({ $0 }).max(by: { $0.at < $1.at }) else { return nil }
         // An undated Host row cannot establish that it followed the child’s reply.
@@ -84,6 +90,12 @@ struct FamilyOverview: Decodable {
             }
             return FamilyConversation(id: conversation.id, label: conversation.label,
                                       messages: messages, parent: parent)
+        }
+    }
+
+    var parentMessageCount: Int {
+        conversations.reduce(0) { count, thread in
+            count + thread.messages.filter { $0.sender == "user" }.count
         }
     }
 
@@ -125,17 +137,43 @@ struct FamilyConnection: Codable {
         ]
     }
 
+    // Keychain entries may survive uninstall. A separate random receipt stays
+    // in the app container and is never included in backups.
+    private struct Saved: Codable {
+        let receipt: UUID
+        let connection: FamilyConnection
+    }
+
+    private static var receiptURL: URL {
+        let account = key[kSecAttrAccount as String] ?? "connection"
+        let digest = SHA256.hash(data: Data(account.utf8)).map { String(format: "%02x", $0) }.joined()
+        return URL.applicationSupportDirectory.appending(path: "FamilyAdmin-" + digest)
+    }
+
+    static func restore(_ data: Data, receipt: Data?) -> Self? {
+        guard let saved = try? JSONDecoder().decode(Saved.self, from: data),
+              receipt == Data(saved.receipt.uuidString.utf8) else { return nil }
+        return saved.connection
+    }
+
     static func load() -> Self? {
         var query: [String: Any] = key
         query[kSecReturnData as String] = true
         var result: CFTypeRef?
         guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
               let data = result as? Data else { return nil }
-        return try? JSONDecoder().decode(Self.self, from: data)
+        return restore(data, receipt: try? Data(contentsOf: receiptURL))
     }
 
     func save() throws {
-        let data = try JSONEncoder().encode(self)
+        let receipt = UUID()
+        var file = Self.receiptURL
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(receipt.uuidString.utf8).write(to: file, options: [.atomic, .completeFileProtection])
+        var attributes = URLResourceValues()
+        attributes.isExcludedFromBackup = true
+        try file.setResourceValues(attributes)
+        let data = try JSONEncoder().encode(Saved(receipt: receipt, connection: self))
         var status = SecItemUpdate(Self.key as CFDictionary, [kSecValueData: data] as CFDictionary)
         if status == errSecItemNotFound {
             var entry: [String: Any] = Self.key
@@ -147,6 +185,9 @@ struct FamilyConnection: Codable {
     }
 
     static func remove() -> Bool {
+        do {
+            if FileManager.default.fileExists(atPath: receiptURL.path) { try FileManager.default.removeItem(at: receiptURL) }
+        } catch { return false }
         let status = SecItemDelete(key as CFDictionary)
         return status == errSecSuccess || status == errSecItemNotFound
     }
