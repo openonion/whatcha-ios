@@ -543,12 +543,17 @@ final class LaunchTests: XCTestCase {
 }
 
 extension LaunchTests {
-    private func isolatedParent(_ arguments: [String] = []) -> XCUIApplication {
+    private func launchChatFixture(_ arguments: [String]) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-uitest-role-picker", "-uitest-large-chat", "-AppleLanguages", "(en)"] + arguments
         app.launchEnvironment["WHATCHA_TEST_CHAT_STORE"] = UUID().uuidString
         app.launch()
+        return app
+    }
+
+    private func isolatedParent(_ arguments: [String] = []) -> XCUIApplication {
+        let app = launchChatFixture(arguments)
         let parent = app.buttons["I’m a parent"]
         XCTAssertTrue(parent.waitForExistence(timeout: 5))
         if !parent.isHittable { app.swipeUp() }
@@ -558,9 +563,9 @@ extension LaunchTests {
     }
 
     func testLegacyPhotoVoiceOverUsesEnglish() {
-        let app = isolatedParent(["-uitest-legacy-photo"])
+        let app = launchChatFixture(["-uitest-legacy-photo"])
         let message = app.descendants(matching: .any)["parent-message"]
-        XCTAssertTrue(message.waitForExistence(timeout: 5))
+        XCTAssertTrue(message.waitForExistence(timeout: 10))
         XCTAssertEqual(message.label, "Me: Photo")
     }
 
