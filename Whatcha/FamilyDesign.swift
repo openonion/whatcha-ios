@@ -76,6 +76,7 @@ struct FamilyAction: ButtonStyle {
 struct FamilyEntry: View {
     let parent: () -> Void
     let child: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         GeometryReader { bounds in
@@ -97,7 +98,7 @@ struct FamilyEntry: View {
                         .buttonStyle(FamilyAction(.start))
                     Button("我是孩子", action: child)
                         .buttonStyle(FamilyAction(.secondary))
-                        .padding(.horizontal, 8)
+                        .padding(.horizontal, typeSize.isAccessibilitySize ? 0 : 16)
                         .padding(.top, 16)
                     FamilyDemoLink().padding(.horizontal, 8).padding(.top, 16)
                     FamilyPrivacy()
