@@ -23,6 +23,21 @@ final class AudioSessionGateTests: XCTestCase {
         }
     }
 
+    func testInputClockWaitsForUsableAudioAndStopsOnCancellation() throws {
+        var samples = [0.0, 0.05, 0.1].makeIterator()
+        try AudioSessionGate.waitForInputClock(expired: { false }) { samples.next() }
+        XCTAssertNil(samples.next(), "A partial audio buffer must not report a successful start")
+
+        var cancelled = false
+        var polls = 0
+        XCTAssertThrowsError(try AudioSessionGate.waitForInputClock(expired: { cancelled }) {
+            polls += 1
+            cancelled = true
+            return 0
+        }) { XCTAssertTrue($0 is AudioSessionGate.Timeout) }
+        XCTAssertEqual(polls, 1)
+    }
+
     func testTimeoutReturnsWithoutWaitingForHungWork() async {
         let started = Date()
         do {

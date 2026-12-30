@@ -208,13 +208,16 @@ final class LaunchTests: XCTestCase {
 
     func testFirstLaunchMakesParentEntryProminentAndChildEntryReachable() {
         let app = XCUIApplication()
-        app.launchArguments = ["-AppleLanguages", "(en)", "-uitest-role-picker"]
+        app.launchArguments = ["-AppleLanguages", "(en)", "-uitest-role-picker",
+                               "-UIPreferredContentSizeCategoryName", UIContentSizeCategory.large.rawValue]
         app.launch()
         let parent = app.buttons["I’m a parent"]
         let child = app.buttons["I’m a child"]
         XCTAssertTrue(parent.waitForExistence(timeout: 5))
+        XCTAssertTrue(parent.isHittable)
         XCTAssertTrue(child.isHittable)
-        XCTAssertGreaterThan(parent.frame.width, child.frame.width)
+        XCTAssertEqual(parent.frame.midX, child.frame.midX, accuracy: 1)
+        XCTAssertGreaterThanOrEqual(parent.frame.width - child.frame.width, 30)
         XCTAssertGreaterThanOrEqual(child.frame.height, 44)
         keepScreenshot(app, named: "family-role-picker")
         child.tap()
