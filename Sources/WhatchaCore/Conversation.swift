@@ -8,6 +8,8 @@ public struct Line: Codable, Equatable, Identifiable {
     public var text: String
     public var at: Int64
     public var delivery: Delivery = .done
+    public enum Failure: String, Codable { case insufficientCredits }
+    public var failure: Failure?
     public var childSequence: Int64?
     public var attachment: ChatAttachment?
 
@@ -25,11 +27,40 @@ public enum ChatAttachment: Codable, Equatable {
     case photo(Data)
     case voice(Data, seconds: Int)
 
+    // Stored conversations and older family services use the Chinese token.
+    public static func isPhotoPrompt(_ text: String) -> Bool {
+        text == "[照片]" || text == "[Photo]"
+    }
+
+    public static func localizedText(_ text: String, photoPrompt: String = NSLocalizedString(
+        "[照片]", comment: "Photo message placeholder"
+    )) -> String {
+        isPhotoPrompt(text) ? photoPrompt : text
+    }
+
     public var prompt: String {
         switch self {
-        case .photo: "[照片]"
+        case .photo: Self.localizedText("[照片]")
         case .voice(_, let seconds): "[语音 \(seconds)秒]"
         }
+    }
+}
+
+public struct FamilyMedia: Codable, Equatable {
+    public enum Kind: String, Codable { case photo, voice }
+    public let kind: Kind
+    public let data: Data
+    public let seconds: Int?
+
+    public init(_ attachment: ChatAttachment) {
+        switch attachment {
+        case .photo(let bytes): kind = .photo; data = bytes; seconds = nil
+        case .voice(let bytes, let duration): kind = .voice; data = bytes; seconds = duration
+        }
+    }
+
+    public var attachment: ChatAttachment {
+        kind == .photo ? .photo(data) : .voice(data, seconds: seconds ?? 0)
     }
 }
 
@@ -38,6 +69,7 @@ public struct ChildMessage: Decodable, Equatable, Identifiable {
     public let sequence: Int64
     public let text: String
     public let at: Int64
+    public var media: FamilyMedia?
 }
 
 public struct ChildMessagePage: Decodable {
@@ -53,7 +85,7 @@ public struct HistoryItem: Equatable {
     }
 }
 
-public let agentFailed = "这条消息暂时没收到回复。点一下红色的感叹号，再发一次。"
+public let agentFailed = "家庭电脑暂时无法代答，孩子仍可能收到消息。请稍后重试。"
 
 // The host accepts one INPUT per turn; replies have no message ID.
 public extension Array where Element == Line {
@@ -64,13 +96,27 @@ public extension Array where Element == Line {
         var combined = self
         for message in messages.sorted(by: { $0.sequence < $1.sequence }) where message.sequence > cursor {
             var line = Line(fromParent: false, text: message.text, at: message.at)
+            line.attachment = message.media?.attachment
             line.id = message.id
             line.childSequence = message.sequence
             let index = combined.lastIndex(where: { $0.at <= message.at }).map { $0 + 1 } ?? 0
             combined.insert(line, at: index)
             cursor = message.sequence
         }
-        return combined
+        return combined.clearingAnsweredFailures()
+    }
+
+    // Direct replies have no question ID. Only dismiss failures at or before
+    // a confirmed child reply, including a late error for an answered turn.
+    func clearingAnsweredFailures() -> [Line] {
+        guard let latest = last(where: { $0.childSequence != nil })?.at else { return self }
+        return map { line in
+            guard line.fromParent, line.delivery == .failed, line.at <= latest else { return line }
+            var answered = line
+            answered.delivery = .done
+            answered.failure = nil
+            return answered
+        }
     }
 
     func nextToSend() -> Line? {
@@ -94,7 +140,14 @@ public extension Array where Element == Line {
 
     func failOldest(_ message: String) -> [Line] {
         guard !message.isEmpty, let line = first(where: { $0.delivery == .sent }) else { return self }
-        return changing(line, to: .failed)
+        let text = message.lowercased()
+        let credits = text.contains("insufficient credits") || text.contains("insufficient balance")
+            || text.contains("余额不足") || text.range(of: #"\b402\b"#, options: .regularExpression) != nil
+        var failed = changing(line, to: .failed)
+        if credits, let index = failed.firstIndex(where: { $0.id == line.id }) {
+            failed[index].failure = .insufficientCredits
+        }
+        return failed.clearingAnsweredFailures()
     }
 
     func retry(_ line: Line) -> [Line] {
@@ -128,7 +181,10 @@ public extension Array where Element == Line {
     private func changing(_ selected: Line, to delivery: Delivery) -> [Line] {
         map { line in
             var next = line
-            if next.id == selected.id { next.delivery = delivery }
+            if next.id == selected.id {
+                next.delivery = delivery
+                next.failure = nil
+            }
             return next
         }
     }

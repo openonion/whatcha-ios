@@ -27,7 +27,7 @@ final class PairingTests: XCTestCase {
         XCTAssertNil(Pairing.parse("家庭消息：\n" + code))
         XCTAssertEqual(Pairing.parse("  " + origin + code)?.familyOrigin?.host, "family.example")
         XCTAssertEqual(pairingPasteHint(nil, status: .unpaired, text: "管理口令：abc"),
-                       "这是孩子的管理邀请，请孩子在「邀请家人」里生成家人口令。")
+                       "这是孩子的管理邀请，请孩子在「邀请家人」里生成家人邀请。")
     }
 
     func testPrivateManagementInviteRequiresTLSAndValidToken() {
@@ -137,24 +137,24 @@ final class PairingTests: XCTestCase {
         for status in Status.allCases {
             for current in [nil, expected, expected.afterRefused()] {
                 XCTAssertEqual(pairingPasteHint(current, status: status, text: "普通微信消息"),
-                               "没找到口令。请复制孩子发来的整条邀请，再点「粘贴」。")
+                               "没找到邀请。请复制孩子发来的整条邀请，再点「粘贴」。")
             }
         }
     }
 
     func testPasteHintForSameRefusedCodeIncludingPersistedRefusal() {
         XCTAssertEqual(pairingPasteHint(expected, status: .refused, text: code),
-                       "这条口令用过了，请孩子重新发一条")
+                       "这条邀请用过了，请孩子重新发一条")
         for status in Status.allCases {
             XCTAssertEqual(pairingPasteHint(expected.afterRefused(), status: status, text: code),
-                           "这条口令用过了，请孩子重新发一条")
+                           "这条邀请用过了，请孩子重新发一条")
         }
     }
 
     func testPasteHintForSameCodeStillConnecting() {
         for status in [Status.connecting, .offline] {
             XCTAssertEqual(pairingPasteHint(expected, status: status, text: code),
-                           "这条口令收到了，正在连接，请稍等")
+                           "这条邀请收到了，正在连接，请稍等")
         }
     }
 

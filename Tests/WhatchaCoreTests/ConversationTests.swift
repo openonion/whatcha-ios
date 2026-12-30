@@ -2,6 +2,36 @@ import XCTest
 @testable import WhatchaCore
 
 final class ConversationTests: XCTestCase {
+    func testLegacyAndEnglishPhotoTokensFollowTheReaderLanguage() {
+        for token in ["[照片]", "[Photo]"] {
+            XCTAssertEqual(ChatAttachment.localizedText(token, photoPrompt: "[Photo]"), "[Photo]")
+            XCTAssertEqual(ChatAttachment.localizedText(token, photoPrompt: "[照片]"), "[照片]")
+        }
+        XCTAssertEqual(ChatAttachment.localizedText("Look [照片]", photoPrompt: "[Photo]"), "Look [照片]")
+    }
+
+    func testDirectAttachmentsSurviveReplayAndStorage() throws {
+        let payload = """
+        {"messages":[
+          {"id":"07e48dbf-d766-4f11-b39c-8162061afa01","sequence":5,"text":"Photo","at":20,
+           "media":{"kind":"photo","data":"/9j/"}},
+          {"id":"07e48dbf-d766-4f11-b39c-8162061afa02","sequence":6,"text":"Voice","at":21,
+           "media":{"kind":"voice","data":"AAAAAGZ0eXA=","seconds":3}}
+        ]}
+        """
+        let page = try JSONDecoder().decode(ChildMessagePage.self, from: Data(payload.utf8))
+        let lines = [Line]().addingChildMessages(page.messages)
+        XCTAssertEqual(lines.addingChildMessages(page.messages), lines)
+        XCTAssertEqual(lines.first?.attachment, .photo(Data([255, 216, 255])))
+        XCTAssertEqual(lines.last?.attachment, .voice(Data(base64Encoded: "AAAAAGZ0eXA=")!, seconds: 3))
+        for message in page.messages {
+            let media = try XCTUnwrap(message.media)
+            let encoded = try JSONEncoder().encode(FamilyMedia(media.attachment))
+            XCTAssertEqual(try JSONDecoder().decode(FamilyMedia.self, from: encoded), media)
+        }
+        XCTAssertEqual(try JSONDecoder().decode([Line].self, from: JSONEncoder().encode(lines)), lines)
+    }
+
     func testManualRepliesKeepSourceAndOrderAfterReplay() throws {
         let payload = """
         {"messages":[{"id":"07e48dbf-d766-4f11-b39c-8162061afa01","sequence":5,"text":"我到了","at":20}]}
@@ -124,5 +154,23 @@ final class ConversationTests: XCTestCase {
     func testHistoryRoundTripKeepsDeliveryAndIdentity() throws {
         let lines = [asked(.failed), asked(.sent)]
         XCTAssertEqual(try JSONDecoder().decode([Line].self, from: JSONEncoder().encode(lines)), lines)
+    }
+}
+
+extension ConversationTests {
+    func testCreditFailureStoresOnlyReasonAndClearsOnDirectReplyInEitherOrder() throws {
+        let question = asked(.sent)
+        let failed = [question].failOldest("HTTP 402 private-provider-details")
+        XCTAssertEqual(failed.first?.failure, .insufficientCredits)
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(failed), as: UTF8.self).contains("private-provider"))
+        XCTAssertNil(failed.retry(failed[0]).first?.failure)
+        let reply = ChildMessage(id: UUID(), sequence: 1, text: "Here", at: 5)
+        let later = Line(fromParent: true, text: "Next", at: 6, delivery: .failed)
+        let answered = (failed + [later]).addingChildMessages([reply])
+        XCTAssertEqual(answered.map(\.delivery), [.done, .done, .failed])
+        XCTAssertNil(answered.first?.failure)
+        let lateError = [question].addingChildMessages([reply]).failOldest("Insufficient credits")
+        XCTAssertEqual(lateError.first?.delivery, .done)
+        XCTAssertNil([question].failOldest("HTTP 500").first?.failure)
     }
 }
