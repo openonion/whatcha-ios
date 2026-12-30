@@ -19,7 +19,9 @@ struct WhatchaApp: App {
             defaults.removeObject(forKey: "familyRole")
             UserDefaults(suiteName: "ai.openonion.whatcha.UITests")?
                 .removePersistentDomain(forName: "ai.openonion.whatcha.UITests")
-            _role = AppStorage(wrappedValue: "", "familyRole", store: defaults)
+            // The photo accessibility fixture starts in its isolated chat.
+            let photoFixture = ProcessInfo.processInfo.arguments.contains("-uitest-legacy-photo")
+            _role = AppStorage(wrappedValue: photoFixture ? "parent" : "", "familyRole", store: defaults)
             return
         }
         #endif
