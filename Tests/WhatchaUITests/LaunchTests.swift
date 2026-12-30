@@ -17,8 +17,14 @@ final class LaunchTests: XCTestCase {
         demo.tap()
         XCTAssertTrue(app.buttons["demo-invite"].waitForExistence(timeout: 5))
         XCTAssertTrue(demo.waitForNonExistence(timeout: 5))
+        let chooseRole = app.buttons["Choose role"]
+        let paste = app.buttons["family-setup-paste"]
+        XCTAssertFalse(chooseRole.exists)
+        XCTAssertFalse(paste.exists)
         app.buttons["demo-close"].tap()
         XCTAssertTrue(demo.waitForExistence(timeout: 5))
+        XCTAssertTrue(chooseRole.waitForExistence(timeout: 5))
+        XCTAssertTrue(paste.waitForExistence(timeout: 5))
     }
 
     func testDemoFamilyNeedsNoConnectionAndResetsOnClose() {

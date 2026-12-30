@@ -239,9 +239,15 @@ struct FamilyHold: View {
 }
 
 extension View {
+    @ViewBuilder
     func familyDemo(isPresented: Binding<Bool>) -> some View {
-        accessibilityHidden(isPresented.wrappedValue)
-            .fullScreenCover(isPresented: isPresented) { FamilyDemo() }
+        // A covered NavigationStack can still expose its toolbar and UIKit paste control.
+        // Keep the presenting screen's state, but mount only one accessibility tree.
+        if isPresented.wrappedValue {
+            FamilyDemo { isPresented.wrappedValue = false }
+        } else {
+            self
+        }
     }
 }
 
@@ -257,7 +263,7 @@ struct FamilyDemoLink: View {
 /// No FamilyConnection, identity, clipboard or persistent store. Both sides of
 /// the simulated invitation and chat live only for the lifetime of this view.
 private struct FamilyDemo: View {
-    @Environment(\.dismiss) private var dismiss
+    let close: () -> Void
     @State private var invited = false
     @State private var paired = false
     @State private var asParent = false
@@ -332,7 +338,7 @@ private struct FamilyDemo: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") { dismiss() }.accessibilityIdentifier("demo-close")
+                    Button("关闭", action: close).accessibilityIdentifier("demo-close")
                 }
             }
         }
