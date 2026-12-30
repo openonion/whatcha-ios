@@ -3,6 +3,58 @@ import SwiftUI
 import UserNotifications
 import WhatchaCore
 
+/// Track only user-initiated pastes. Never inspect the clipboard while typing
+/// or clear a newer copy made while the family service was connecting.
+@MainActor enum ManagementPaste {
+    static func clear(_ board: UIPasteboard, ifUnchanged revision: Int?) {
+        guard let revision, board.changeCount == revision else { return }
+        board.items = []
+    }
+
+    static func acceptsName(_ name: String, token: String) -> Bool {
+        !name.contains(token) && !name.contains("管理口令") && !name.contains("家庭服务：")
+            && !name.contains(where: { $0.isNewline })
+    }
+}
+
+private struct ManagementTokenField: UIViewRepresentable {
+    @Binding var token: String
+    @Binding var revision: Int?
+
+    final class Field: UITextField {
+        var update: ((String, Int?) -> Void)?
+        override func paste(_ sender: Any?) {
+            let board = UIPasteboard.general
+            let change = board.changeCount
+            guard let text = board.string else { return }
+            let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            // Complete invites must use their own origin via the main Paste button.
+            guard !value.isEmpty, !value.contains(where: { $0.isNewline }), !value.contains("管理口令") else { return }
+            self.text = value
+            update?(value, change)
+        }
+        @objc func edited() { update?(text ?? "", nil) }
+    }
+
+    func makeUIView(context: Context) -> Field {
+        let field = Field()
+        field.isSecureTextEntry = true
+        field.autocorrectionType = .no
+        field.autocapitalizationType = .none
+        field.font = .preferredFont(forTextStyle: .body)
+        field.adjustsFontForContentSizeCategory = true
+        field.accessibilityLabel = String(localized: "管理员口令")
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        field.addTarget(field, action: #selector(Field.edited), for: .editingChanged)
+        return field
+    }
+
+    func updateUIView(_ field: Field, context: Context) {
+        if field.text != token { field.text = token }
+        field.update = { text, change in token = text; revision = change }
+    }
+}
+
 private struct InstallGuide: View {
     @State private var copied = false
     private static let guide = Bundle.main.preferredLocalizations.first == "en" ? "INSTALL.en" : "INSTALL"
@@ -119,6 +171,7 @@ struct FamilyAdminScreen: View {
     @State private var refreshRevision = 0
     @State private var endpoint = ""
     @State private var token = ""
+    @State private var manualPaste: Int?
     @State private var label = ""
     @State private var invitation: ShareableInvite?
     @State private var copiedID: String?
@@ -137,7 +190,12 @@ struct FamilyAdminScreen: View {
     private var setup: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
+                Text("只用手机体验").font(FamilyDesign.title)
+                Text("无需电脑或口令。在这部手机上体验邀请和双向留言，退出后不保留演示数据。")
+                    .foregroundStyle(FamilyDesign.muted).fixedSize(horizontal: false, vertical: true)
                 FamilyDemoLink()
+                Divider()
+                Text("连接真实家人").font(FamilyDesign.title)
                 InstallGuide()
                 VStack(alignment: .leading, spacing: 16) {
                     StepHeading(number: 2, title: String(localized: "连接这部手机"))
@@ -171,7 +229,7 @@ struct FamilyAdminScreen: View {
                             .keyboardType(.URL)
                             .familyInput()
                         Text("管理员口令")
-                        SecureField("", text: $token).accessibilityLabel("管理员口令").familyInput()
+                        ManagementTokenField(token: $token, revision: $manualPaste).familyInput().disabled(busy)
                         Button("连接") { connect() }
                             .buttonStyle(FamilyAction(.confirm))
                             .disabled(busy || endpoint.isEmpty || token.isEmpty)
@@ -233,7 +291,11 @@ struct FamilyAdminScreen: View {
         .scrollContentBackground(.hidden)
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if editingName { generateButton(connection).padding(12).background(FamilyDesign.surface) }
+            if editingName {
+                generateButton(connection)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(12).background(FamilyDesign.surface)
+            }
         }
         .refreshable { await refresh(connection) }
     }
@@ -439,7 +501,7 @@ extension FamilyAdminScreen {
     private var validLabel: Bool {
         let name = label.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let connection else { return false }
-        return !name.contains(connection.token) && !name.contains("管理口令：") && (1...40).contains(name.unicodeScalars.count)
+        return ManagementPaste.acceptsName(name, token: connection.token) && (1...40).contains(name.unicodeScalars.count)
     }
 
     private func generateButton(_ connection: FamilyConnection) -> some View {
@@ -499,15 +561,14 @@ extension FamilyAdminScreen {
                     Text("你怎么称呼对方？每位家人用一条单独的邀请。")
                         .foregroundStyle(FamilyDesign.muted)
                     Text("称呼，例如妈妈").fixedSize(horizontal: false, vertical: true)
-                    TextField("", text: $label).accessibilityLabel("称呼，例如妈妈")
+                    TextField("", text: Binding(get: { label }, set: { value in
+                        if ManagementPaste.acceptsName(value, token: connection.token) { label = value }
+                    })).accessibilityLabel("称呼，例如妈妈")
                         .accessibilityIdentifier("family-invite-label")
                         .focused($editingName)
                         .autocorrectionDisabled()
                         .submitLabel(.done)
                         .onSubmit { if validLabel && !busy { createInvitation(connection) } else { editingName = false } }
-                        .onChange(of: label) { _, value in
-                            if value.contains(connection.token) || value.contains("管理口令：") { label = "" }
-                        }
                         .familyInput()
                         .disabled(busy)
                     if label.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.count > 40 {
@@ -668,7 +729,7 @@ extension FamilyAdminScreen {
             error = String(localized: "请输入家庭服务的 HTTPS 地址。")
             return
         }
-        connect(FamilyConnection(url: url, token: token))
+        connect(FamilyConnection(url: url, token: token), pastedAt: manualPaste)
     }
 
     private func useManagementInvite(_ text: String, change: Int) {
@@ -706,9 +767,8 @@ extension FamilyAdminScreen {
             do {
                 let result: FamilyOverview = try await candidate.request("family")
                 try candidate.save()
-                if let pastedAt, UIPasteboard.general.changeCount == pastedAt {
-                    UIPasteboard.general.items = []
-                }
+                ManagementPaste.clear(.general, ifUnchanged: pastedAt)
+                manualPaste = nil
                 connection = candidate
                 overview = result
                 token = ""

@@ -2,6 +2,24 @@ import XCTest
 import UIKit
 
 final class LaunchTests: XCTestCase {
+    func testChildCanStartDemoWithoutPastingOrInstalling() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-uitest-role-picker", "-AppleLanguages", "(en)"]
+        app.launchEnvironment["WHATCHA_TEST_CHILD_CONNECTION"] = UUID().uuidString
+        app.launch()
+        let child = app.buttons["I’m a child"]
+        XCTAssertTrue(child.waitForExistence(timeout: 5))
+        child.tap()
+        let demo = app.buttons["open-demo-family"]
+        XCTAssertTrue(demo.waitForExistence(timeout: 5))
+        XCTAssertTrue(demo.isHittable)
+        demo.tap()
+        XCTAssertTrue(app.buttons["demo-invite"].waitForExistence(timeout: 5))
+        app.buttons["demo-close"].tap()
+        XCTAssertTrue(demo.waitForExistence(timeout: 5))
+    }
+
     func testDemoFamilyNeedsNoConnectionAndResetsOnClose() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -21,6 +39,15 @@ final class LaunchTests: XCTestCase {
         input.typeText("See you soon")
         app.buttons["demo-send"].tap()
         XCTAssertTrue(app.staticTexts["See you soon"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        let role = app.buttons["demo-role"]
+        if !role.isHittable { app.swipeDown() }
+        role.tap()
+        app.buttons["I’m a parent"].tap()
+        input.tap()
+        input.typeText("See you at six")
+        app.buttons["demo-send"].tap()
+        XCTAssertTrue(app.staticTexts["See you at six"].waitForExistence(timeout: 5))
         app.buttons["demo-close"].tap()
         XCTAssertTrue(demo.waitForExistence(timeout: 5))
         demo.tap()
@@ -86,7 +113,7 @@ final class LaunchTests: XCTestCase {
         UIPasteboard.general.string = "在干嘛 · 管理邀请\n家庭服务：\(origin)\n管理口令：\(token)"
         let enabled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in setup.isEnabled }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 5), .completed)
-        if !setup.isHittable { app.swipeUp() }
+        for _ in 0..<4 where !setup.isHittable { app.swipeUp() }
         setup.tap()
         let parent = app.descendants(matching: .any).matching(identifier: "family-conversation-review-session").firstMatch
         XCTAssertTrue(parent.waitForExistence(timeout: 12))
@@ -240,7 +267,7 @@ final class LaunchTests: XCTestCase {
         if let invitation { UIPasteboard.general.string = invitation }
         let enabled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in button.isEnabled }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 7), .completed)
-        if !button.isHittable { XCUIApplication().swipeUp() }
+        for _ in 0..<4 where !button.isHittable { XCUIApplication().swipeUp() }
         button.tap()
         if button.identifier == "pairing-paste" {
             let connect = XCUIApplication().buttons["connect-invitation"]

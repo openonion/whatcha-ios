@@ -188,3 +188,6 @@
 "家人将看到你的名字：%@" = "Your family will see your name as %@.";
 "查看邀请原文" = "View full invitation";
 "有新留言" = "New message";
+"只用手机体验" = "Try it on this phone";
+"无需电脑或口令。在这部手机上体验邀请和双向留言，退出后不保留演示数据。" = "No computer or code needed. Try inviting someone and messaging both ways. Closing the demo clears its data.";
+"连接真实家人" = "Connect with your family";

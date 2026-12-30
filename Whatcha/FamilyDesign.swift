@@ -253,6 +253,7 @@ private struct FamilyDemo: View {
     @State private var paired = false
     @State private var asParent = false
     @State private var draft = ""
+    @FocusState private var composing: Bool
     private struct Line: Identifiable {
         let id = UUID()
         let parent: Bool
@@ -297,6 +298,7 @@ private struct FamilyDemo: View {
                         }
                     }.padding(20)
                 }
+                .scrollDismissesKeyboard(.interactively)
                 .onChange(of: lines.count) { _, _ in
                     if let last = lines.last { reader.scrollTo(last.id, anchor: .bottom) }
                 }
@@ -304,11 +306,12 @@ private struct FamilyDemo: View {
                     if paired {
                         HStack {
                             TextField("写留言", text: $draft, axis: .vertical)
-                                .lineLimit(1...2).accessibilityIdentifier("demo-message")
+                                .focused($composing).lineLimit(1...2).accessibilityIdentifier("demo-message")
                             Button("发送") {
                                 guard !message.isEmpty else { return }
                                 lines.append(Line(parent: asParent, text: message))
                                 draft = ""
+                                composing = false
                             }.buttonStyle(.borderless).disabled(message.isEmpty)
                                 .frame(minHeight: 48).accessibilityIdentifier("demo-send")
                         }.padding(.horizontal, 16).background(FamilyDesign.surface)

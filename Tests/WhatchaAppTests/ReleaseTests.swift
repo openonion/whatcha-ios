@@ -6,6 +6,25 @@ import WhatchaCore
 @testable import Whatcha
 
 final class ReleaseTests: XCTestCase {
+    @MainActor func testManagementPasteClearsOnlyTheConnectedInvite() throws {
+        let board = try XCTUnwrap(UIPasteboard.withUniqueName())
+        defer { UIPasteboard.remove(withName: board.name) }
+        let token = String(repeating: "x", count: 64)
+        board.string = token
+        let stale = board.changeCount
+        board.string = "New copy"
+        ManagementPaste.clear(board, ifUnchanged: stale)
+        ManagementPaste.clear(board, ifUnchanged: nil)
+        XCTAssertEqual(board.string, "New copy")
+        board.string = token
+        ManagementPaste.clear(board, ifUnchanged: board.changeCount)
+        XCTAssertFalse(board.hasStrings)
+        for value in [token, "管理口令：other", "家庭服务：https://example.invalid", "Mom\nDad"] {
+            XCTAssertFalse(ManagementPaste.acceptsName(value, token: token))
+        }
+        XCTAssertTrue(ManagementPaste.acceptsName("妈妈", token: token))
+    }
+
     @MainActor func testParentChatColorsFollowAppearance() {
         let light = UITraitCollection(userInterfaceStyle: .light)
         let dark = UITraitCollection(userInterfaceStyle: .dark)
