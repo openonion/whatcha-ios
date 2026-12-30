@@ -1,11 +1,16 @@
 import CryptoKit
 import SwiftUI
+import PhotosUI
 import WhatchaCore
 
 struct FamilyConversationScreen: View {
     let connection: FamilyConnection
     let conversation: FamilyConversation
     let onDirect: (String, FamilyMember.Direct) -> Void
+    @StateObject private var media = ChatMedia()
+    @State private var selection: PhotosPickerItem?
+    @State private var previewID = UUID()
+    @State private var attachment: FamilyMedia?
     @State private var manual: [ChildMessage] = []
     @State private var hostMessages: [FamilyConversation.Message]?
     @State private var acknowledged: [DisplayMessage] = []
@@ -24,6 +29,7 @@ struct FamilyConversationScreen: View {
         var id = UUID().uuidString.lowercased()
         let parent: String
         let text: String
+        var media: FamilyMedia?
     }
 
     private struct DisplayMessage: Identifiable {
@@ -32,16 +38,19 @@ struct FamilyConversationScreen: View {
         let text: String
         let at: Int64?
         var photo: FamilyConversation.Message?
+        var voice: FamilyConversation.Message?
+        var direct: FamilyMedia?
         var isMine: Bool { !id.hasPrefix("host-") }
     }
 
     private var messages: [DisplayMessage] {
         let host = (hostMessages ?? conversation.messages).map {
             DisplayMessage(id: "host-\($0.sessionID ?? conversation.id)-\($0.id)", sender: $0.sender == "user" ? conversation.label : String(localized: "AI 代答"),
-                           text: $0.text, at: $0.at, photo: $0.hasPhoto == true ? $0 : nil)
+                           text: $0.text, at: $0.at, photo: $0.hasPhoto == true ? $0 : nil,
+                           voice: $0.hasVoice == true ? $0 : nil)
         }
         let sent = manual.map {
-            DisplayMessage(id: $0.id.uuidString.lowercased(), sender: String(localized: "我"), text: $0.text, at: $0.at)
+            DisplayMessage(id: $0.id.uuidString.lowercased(), sender: String(localized: "我"), text: $0.text, at: $0.at, direct: $0.media)
         }
         let saved = Set(sent.map(\.id))
         let direct = (sent + acknowledged.filter { !saved.contains($0.id) }).sorted {
@@ -101,6 +110,23 @@ struct FamilyConversationScreen: View {
         .background(FamilyDesign.paper.ignoresSafeArea())
         .navigationTitle(conversation.label)
         .navigationBarTitleDisplayMode(.inline)
+        .onDisappear { media.cancelRecording() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background || (phase != .active && media.recording) { media.cancelRecording() }
+        }
+        .task(id: selection) {
+            guard let selection else { return }
+            do {
+                let jpeg = try await ChatMedia.loadPhoto(selection)
+                guard !Task.isCancelled, self.selection == selection else { return }
+                attachment = FamilyMedia(.photo(jpeg))
+                media.error = nil
+            } catch {
+                if Task.isCancelled { return }
+                media.error = String(localized: "无法读取这张照片，请重新选择。")
+            }
+            self.selection = nil
+        }
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
             while !Task.isCancelled {
@@ -113,27 +139,69 @@ struct FamilyConversationScreen: View {
                let data = try? Data(contentsOf: path),
                let restored = try? JSONDecoder().decode(Outgoing.self, from: data) {
                 pending = restored
-                draft = restored.text
+                attachment = restored.media
+                draft = restored.media == nil ? restored.text : ""
             }
         }
     }
 
     private var text: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
 
+    @ViewBuilder private var controls: some View {
+        if let attachment {
+            HStack {
+                directMedia(attachment, id: previewID.uuidString)
+                    .frame(maxHeight: 100)
+                Button("取消") {
+                    if pending?.media == attachment {
+                        if let url = try? pendingURL() { try? FileManager.default.removeItem(at: url) }
+                        pending = nil
+                    }
+                    self.attachment = nil
+                    error = nil
+                }
+                .frame(minHeight: 44)
+            }
+        } else if selection != nil {
+            PhotoLoading { selection = nil }
+        } else {
+            HStack(spacing: 12) {
+                if media.recording {
+                    Button { media.cancelRecording() } label: { Label("取消录音", image: "LuX") }
+                    Button {
+                        if let voice = media.finishRecording() { attachment = FamilyMedia(voice) }
+                    } label: { Label("发送语音", image: "LuSend") }
+                } else {
+                    Button {
+                        typing = false
+                        Task { await media.startRecording() }
+                    } label: { Label("录音", image: "LuMic") }
+                    .accessibilityIdentifier("record-message")
+                    PhotosPicker(selection: $selection, matching: .images, preferredItemEncoding: .current) {
+                        Label("照片", image: "FamilyPicture")
+                    }
+                }
+            }
+            .disabled(media.startingRecording || !text.isEmpty)
+            .labelStyle(.iconOnly).buttonStyle(AccessibleMediaButton())
+        }
+    }
+
     private func composer(parent: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let error { Text(error).font(.callout).foregroundStyle(FamilyDesign.danger) }
+            controls.disabled(busy)
+            if let error = self.error ?? media.error { Text(error).font(.callout).foregroundStyle(FamilyDesign.danger) }
             if text.count > 2000 {
                 Text("消息超过 2000 字，请分开发送。").font(.callout).foregroundStyle(FamilyDesign.danger)
             }
             HStack(alignment: .bottom, spacing: 8) {
                 TextField(String(localized: "写消息"), text: $draft, axis: .vertical)
-                    .lineLimit(1...4)
+                    .lineLimit(1...(typeSize.isAccessibilitySize ? 2 : 4))
                     .accessibilityIdentifier("child-draft")
                     .focused($typing)
                     .padding(.leading, 12)
                     .padding(.vertical, 12)
-                    .disabled(busy)
+                    .disabled(busy || media.recording || media.startingRecording || selection != nil || attachment != nil)
                 Button { Task { await send(parent: parent) } } label: {
                     if typeSize.isAccessibilitySize { Image("LuArrowUp") }
                     else { Text(busy ? String(localized: "发送中…") : String(localized: "发送")) }
@@ -142,7 +210,7 @@ struct FamilyConversationScreen: View {
                     .accessibilityIdentifier("send-message")
                     .buttonStyle(FamilyAction(.confirm, height: 48))
                     .fixedSize()
-                    .disabled(busy || !(1...2000).contains(text.count))
+                    .disabled(busy || (attachment == nil && !(1...2000).contains(text.count)))
             }
             .padding(6)
             .background(FamilyDesign.surface, in: RoundedRectangle(cornerRadius: 14))
@@ -154,20 +222,42 @@ struct FamilyConversationScreen: View {
         .padding(.vertical, 8)
     }
 
+    @ViewBuilder private func directMedia(_ item: FamilyMedia, id: String) -> some View {
+        if item.kind == .photo, let image = UIImage(data: item.data) {
+            Image(uiImage: image).resizable().scaledToFit().frame(maxHeight: 280)
+                .clipShape(RoundedRectangle(cornerRadius: 14)).accessibilityLabel("照片")
+        } else if item.kind == .voice {
+            Button {
+                var line = Line(fromParent: false, text: "", at: 0, attachment: item.attachment)
+                if let uuid = UUID(uuidString: id) { line.id = uuid }
+                media.play(line)
+            } label: {
+                Label(String(localized: "\(item.seconds ?? 0) 秒"), image: "LuPlay")
+            }.frame(minHeight: 48)
+        }
+    }
+
     private func row(_ message: DisplayMessage) -> some View {
         VStack(alignment: message.isMine ? .trailing : .leading, spacing: 6) {
             Text(message.sender).font(.subheadline.weight(.medium))
                 .foregroundStyle(FamilyDesign.muted)
             if let photo = message.photo {
-                FamilyPhoto(connection: connection, session: photo.sessionID ?? conversation.id, message: photo.id)
+                FamilyPhoto(connection: connection, query: photo.mediaQuery(in: conversation.id))
+                    .id(photo.mediaID ?? message.id)
             }
-            if !message.text.isEmpty && !(message.photo != nil && message.text == "[照片]") {
-                Text(message.text)
-                    .foregroundStyle(message.isMine ? FamilyDesign.primaryLabel : FamilyDesign.text)
+            if let voice = message.voice {
+                FamilyVoice(connection: connection, query: voice.mediaQuery(in: conversation.id), media: media)
+                    .id(voice.mediaID ?? message.id)
+            }
+            if let direct = message.direct { directMedia(direct, id: message.id) }
+            if message.direct == nil && message.voice == nil && !message.text.isEmpty && !(message.photo != nil && ChatAttachment.isPhotoPrompt(message.text)) {
+                Text(ChatAttachment.localizedText(message.text))
+                    .modifier(FamilyMessageType())
+                    .foregroundStyle(message.isMine ? FamilyDesign.ink : FamilyDesign.text)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
-                    .background(message.isMine ? FamilyDesign.text : FamilyDesign.surface,
+                    .background(message.isMine ? FamilyDesign.green : FamilyDesign.surface,
                                 in: RoundedRectangle(cornerRadius: 14))
                     .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(FamilyDesign.border) }
             }
@@ -190,19 +280,25 @@ struct FamilyConversationScreen: View {
             loadError = true
         }
         do {
-            var received: [ChildMessage] = []
-            var after: Int64 = 0
+            var received = manual
+            var after = received.last?.sequence ?? 0
             while !Task.isCancelled {
                 let page: ChildMessagePage = try await connection.request("family/sent-messages", query: [
                     .init(name: "parent", value: parent), .init(name: "after", value: String(after))
                 ])
                 received += page.messages
-                guard page.messages.count == 100, let next = page.messages.last?.sequence, next > after else { break }
+                guard page.messages.count == 100 || page.messages.contains(where: { $0.media != nil }),
+                      let next = page.messages.last?.sequence, next > after else { break }
                 after = next
             }
             if !Task.isCancelled {
                 manual = received
-                if let last = received.last { onDirect(parent, .init(text: last.text, at: last.at)) }
+                let delivered = Set(received.map { $0.id.uuidString.lowercased() })
+                acknowledged.removeAll { delivered.contains($0.id) }
+                // A refresh started before a send can still end with the previous photo.
+                if acknowledged.isEmpty, let last = received.last {
+                    onDirect(parent, .init(text: last.text, at: last.at))
+                }
             }
         } catch {
             if !Task.isCancelled { loadError = true }
@@ -222,7 +318,10 @@ struct FamilyConversationScreen: View {
     private func send(parent: String) async {
         struct Receipt: Decodable { let id: String }
         guard !busy else { return }
-        let outgoing = pending.flatMap { $0.text == text ? $0 : nil } ?? Outgoing(parent: parent, text: text)
+        let content = attachment.map { $0.kind == .photo ? String(localized: "照片") : String(localized: "语音消息") } ?? text
+        guard !content.isEmpty else { return }
+        let outgoing = pending.flatMap { $0.text == content && $0.media == attachment ? $0 : nil }
+            ?? Outgoing(parent: parent, text: content, media: attachment)
         pending = outgoing
         busy = true
         defer { busy = false }
@@ -230,15 +329,16 @@ struct FamilyConversationScreen: View {
             let path = try pendingURL()
             let body = try JSONEncoder().encode(outgoing)
             try body.write(to: path, options: [.atomic, .completeFileProtection])
-            let receipt: Receipt = try await connection.request("family/child-messages", body: body)
+            let receipt: Receipt = try await connection.request(outgoing.media == nil ? "family/child-messages" : "family/child-media", body: body)
             guard receipt.id == outgoing.id else { throw URLError(.badServerResponse) }
             if !acknowledged.contains(where: { $0.id == receipt.id }) {
                 acknowledged.append(DisplayMessage(id: receipt.id, sender: String(localized: "我"), text: outgoing.text,
-                                                    at: Int64(Date().timeIntervalSince1970 * 1000)))
+                                                    at: Int64(Date().timeIntervalSince1970 * 1000), direct: outgoing.media))
             }
             onDirect(parent, .init(text: outgoing.text, at: Int64(Date().timeIntervalSince1970 * 1000)))
             try? FileManager.default.removeItem(at: path)
             draft = ""
+            attachment = nil
             typing = false
             pending = nil
             error = nil
@@ -252,8 +352,7 @@ struct FamilyConversationScreen: View {
 private struct FamilyPhoto: View {
     struct Response: Decodable { let photo: Data }
     let connection: FamilyConnection
-    let session: String
-    let message: String
+    let query: [URLQueryItem]
     @State private var image: UIImage?
     @State private var failed = false
     @State private var attempt = 0
@@ -277,14 +376,46 @@ private struct FamilyPhoto: View {
             guard image == nil else { return }
             failed = false
             do {
-                let response: Response = try await connection.request("family/photo", query: [
-                    .init(name: "session", value: session), .init(name: "id", value: message)
-                ])
+                let response: Response = try await connection.request("family/photo", query: query)
                 guard let photo = UIImage(data: response.photo) else { throw URLError(.cannotDecodeContentData) }
                 image = photo
             } catch {
                 if !Task.isCancelled { failed = true }
             }
         }
+    }
+}
+
+private struct FamilyVoice: View {
+    struct Response: Decodable { let voice: Data }
+    let connection: FamilyConnection
+    let query: [URLQueryItem]
+    @ObservedObject var media: ChatMedia
+    @State private var line: Line?
+    @State private var loading = false
+
+    var body: some View {
+        Button {
+            if let line {
+                media.play(line)
+            } else {
+                loading = true
+                Task {
+                    defer { loading = false }
+                    do {
+                        let response: Response = try await connection.request("family/voice", query: query)
+                        let clip = Line(fromParent: true, text: "", at: 0,
+                                        attachment: .voice(response.voice, seconds: 0))
+                        line = clip
+                        media.play(clip)
+                    } catch {
+                        media.error = String(localized: "无法播放这条语音。")
+                    }
+                }
+            }
+        } label: {
+            if loading { ProgressView() }
+            else { Label("播放或停止语音", image: "LuPlay") }
+        }.disabled(loading).frame(minHeight: 48)
     }
 }

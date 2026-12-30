@@ -27,11 +27,40 @@ public enum ChatAttachment: Codable, Equatable {
     case photo(Data)
     case voice(Data, seconds: Int)
 
+    // Stored conversations and older family services use the Chinese token.
+    public static func isPhotoPrompt(_ text: String) -> Bool {
+        text == "[照片]" || text == "[Photo]"
+    }
+
+    public static func localizedText(_ text: String, photoPrompt: String = NSLocalizedString(
+        "[照片]", comment: "Photo message placeholder"
+    )) -> String {
+        isPhotoPrompt(text) ? photoPrompt : text
+    }
+
     public var prompt: String {
         switch self {
-        case .photo: "[照片]"
+        case .photo: Self.localizedText("[照片]")
         case .voice(_, let seconds): "[语音 \(seconds)秒]"
         }
+    }
+}
+
+public struct FamilyMedia: Codable, Equatable {
+    public enum Kind: String, Codable { case photo, voice }
+    public let kind: Kind
+    public let data: Data
+    public let seconds: Int?
+
+    public init(_ attachment: ChatAttachment) {
+        switch attachment {
+        case .photo(let bytes): kind = .photo; data = bytes; seconds = nil
+        case .voice(let bytes, let duration): kind = .voice; data = bytes; seconds = duration
+        }
+    }
+
+    public var attachment: ChatAttachment {
+        kind == .photo ? .photo(data) : .voice(data, seconds: seconds ?? 0)
     }
 }
 
@@ -40,6 +69,7 @@ public struct ChildMessage: Decodable, Equatable, Identifiable {
     public let sequence: Int64
     public let text: String
     public let at: Int64
+    public var media: FamilyMedia?
 }
 
 public struct ChildMessagePage: Decodable {
@@ -66,6 +96,7 @@ public extension Array where Element == Line {
         var combined = self
         for message in messages.sorted(by: { $0.sequence < $1.sequence }) where message.sequence > cursor {
             var line = Line(fromParent: false, text: message.text, at: message.at)
+            line.attachment = message.media?.attachment
             line.id = message.id
             line.childSequence = message.sequence
             let index = combined.lastIndex(where: { $0.at <= message.at }).map { $0 + 1 } ?? 0

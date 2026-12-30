@@ -2,6 +2,21 @@ import XCTest
 import UIKit
 
 final class LaunchTests: XCTestCase {
+    func testRolePickerPrivacyStaysInApp() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uitest-role-picker", "-AppleLanguages", "(en)"]
+        app.launch()
+        let policy = app.buttons["Privacy policy"]
+        XCTAssertTrue(policy.waitForExistence(timeout: 5))
+        if !policy.isHittable { app.swipeUp() }
+        policy.tap()
+        let content = app.staticTexts["family-policy-content"]
+        XCTAssertTrue(content.waitForExistence(timeout: 5))
+        XCTAssertTrue(content.label.contains("What stays on the phone"))
+        app.buttons["Close"].tap()
+        XCTAssertTrue(app.buttons["I’m a parent"].waitForExistence(timeout: 5))
+    }
+
     func testEnglishRolePickerIncludesPrivacyPolicy() {
         let app = XCUIApplication()
         app.launchArguments = ["-uitest-role-picker", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
@@ -85,7 +100,7 @@ final class LaunchTests: XCTestCase {
         if generate {
             app.buttons["I’m a child"].tap()
             paste("家庭服务：\(origin)\n管理口令：\(token)", into: app.buttons["family-setup-paste"])
-            let add = app.buttons["Add family member"]
+            let add = app.buttons["open-family-invite"]
             if add.waitForExistence(timeout: 3) { add.tap() }
             let label = app.textFields["family-invite-label"]
             XCTAssertTrue(label.waitForExistence(timeout: 10))
@@ -129,6 +144,7 @@ final class LaunchTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["What were you working on this morning?"].waitForExistence(timeout: 7))
         let childDraft = app.descendants(matching: .any).matching(identifier: "child-draft").firstMatch
         XCTAssertTrue(childDraft.waitForExistence(timeout: 7))
+        if env["WHATCHA_TEST_MICROPHONE"] == "1" { checkLiveMicrophone(app) }
         childDraft.tap()
         let reply = "Reply \(testID.prefix(8))"
         childDraft.typeText(reply)
@@ -154,10 +170,12 @@ final class LaunchTests: XCTestCase {
 
         app.buttons["About"].tap()
         app.buttons["Pair again"].tap()
-        app.buttons["Pair again"].tap()
+        let hold = app.descendants(matching: .any)["hold-confirm"]
+        XCTAssertTrue(hold.waitForExistence(timeout: 5))
+        hold.press(forDuration: 1.3)
         paste(invitation, into: app.buttons["pairing-paste"])
         XCTAssertTrue(app.staticTexts["This invitation expired or was already used.\nAsk your child for a new one."].waitForExistence(timeout: 20))
-        app.buttons["Return to previous chat"].tap()
+        app.buttons["previous-chat"].tap()
         XCTAssertTrue(direct.waitForExistence(timeout: 15))
         app.terminate()
         app.launch()
@@ -379,7 +397,7 @@ final class LaunchTests: XCTestCase {
         if env["WHATCHA_TEST_GENERATE_INVITE"] == "1" {
             app.buttons["I’m a child"].tap()
             paste("家庭服务：\(origin)\n管理口令：\(token)", into: app.buttons["family-setup-paste"])
-            let add = app.buttons["Add family member"]
+            let add = app.buttons["open-family-invite"]
             if add.waitForExistence(timeout: 3) { add.tap() }
             let label = app.textFields["family-invite-label"]
             XCTAssertTrue(label.waitForExistence(timeout: 10))
@@ -402,10 +420,12 @@ final class LaunchTests: XCTestCase {
         if allow.waitForExistence(timeout: 3) { allow.tap() }
         let settled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             app.buttons["Cancel recording"].exists
-                || app.staticTexts["Recording didn’t start. Try again."].exists
+                || app.staticTexts["No microphone available. Check the audio input."].exists
+                || app.staticTexts["No audio from Simulator. Check microphone access and input on your Mac."].exists
+                || app.staticTexts["Microphone not responding. Check the audio input and try again."].exists
                 || app.staticTexts["To record a message, allow microphone access for Whatcha in Settings."].exists
         }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: 8), .completed)
+        XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: 11), .completed)
         XCTAssertTrue(app.buttons["About"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.buttons["About"].isHittable)
         app.buttons["About"].tap()
@@ -432,6 +452,106 @@ final class LaunchTests: XCTestCase {
 }
 
 extension LaunchTests {
+    private func isolatedParent(_ arguments: [String] = []) -> XCUIApplication {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-uitest-role-picker", "-uitest-large-chat", "-AppleLanguages", "(en)"] + arguments
+        app.launchEnvironment["WHATCHA_TEST_CHAT_STORE"] = UUID().uuidString
+        app.launch()
+        let parent = app.buttons["I’m a parent"]
+        XCTAssertTrue(parent.waitForExistence(timeout: 5))
+        if !parent.isHittable { app.swipeUp() }
+        parent.tap()
+        XCTAssertTrue(app.buttons["record-message"].waitForExistence(timeout: 5))
+        return app
+    }
+
+    func testLegacyPhotoVoiceOverUsesEnglish() {
+        let app = isolatedParent(["-uitest-legacy-photo"])
+        let message = app.descendants(matching: .any)["parent-message"]
+        XCTAssertTrue(message.waitForExistence(timeout: 5))
+        XCTAssertEqual(message.label, "Me: Photo")
+    }
+
+    #if targetEnvironment(simulator)
+    func testStalledMicrophoneShowsInputAdviceAndAllowsRetry() {
+        let app = isolatedParent(["-uitest-stalled-microphone"])
+        let record = app.buttons["record-message"]
+        record.tap()
+        let advice = app.staticTexts["No audio from Simulator. Check microphone access and input on your Mac."]
+        XCTAssertTrue(advice.waitForExistence(timeout: 4))
+        XCTAssertTrue(record.isEnabled && record.isHittable)
+        XCTAssertFalse(app.buttons["Send voice message"].exists)
+        XCTAssertTrue(app.buttons["About"].isHittable)
+    }
+    #endif
+
+    func testMissingMicrophoneLeavesChatUsable() {
+        let app = isolatedParent(["-uitest-no-microphone"])
+        app.buttons["record-message"].tap()
+        XCTAssertTrue(app.staticTexts["No microphone available. Check the audio input."].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["record-message"].isEnabled)
+        XCTAssertTrue(app.buttons["About"].isHittable)
+    }
+
+    func testLiveMicrophoneStartsWithoutPairingService() throws {
+        guard ProcessInfo.processInfo.environment["WHATCHA_TEST_MICROPHONE"] == "1" else {
+            throw XCTSkip("Set WHATCHA_TEST_MICROPHONE=1 with a working simulator or device input.")
+        }
+        checkLiveMicrophone(isolatedParent())
+    }
+
+    private func checkLiveMicrophone(_ app: XCUIApplication) {
+        XCTAssertTrue(app.buttons["record-message"].waitForExistence(timeout: 5))
+        app.buttons["record-message"].tap()
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let allow = system.buttons.matching(NSPredicate(format: "label IN %@", ["Allow", "允许", "OK"])).firstMatch
+        if allow.waitForExistence(timeout: 3) { allow.tap() }
+        let cancel = app.buttons["Cancel recording"]
+        guard cancel.waitForExistence(timeout: 11) else {
+            keepScreenshot(app, named: "microphone-start-failed")
+            let failures = ["No microphone available", "No audio from Simulator", "Microphone not responding",
+                            "Recording didn’t start", "To record a message"]
+            let reason = failures.first { message in
+                app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", message)).firstMatch.exists
+            }
+            XCTFail("Recorder clock did not advance. \(reason ?? "See screenshot and audio logs.")")
+            return
+        }
+        XCTAssertTrue(cancel.isHittable)
+        cancel.tap()
+        XCTAssertTrue(app.buttons["record-message"].waitForExistence(timeout: 3))
+    }
+
+    func testPairAgainAtLargestDynamicType() {
+        let app = isolatedParent(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        app.buttons["About"].tap()
+        let change = app.buttons["Pair again"]
+        XCTAssertTrue(change.waitForExistence(timeout: 4))
+        change.tap()
+        let confirm = app.descendants(matching: .any)["hold-confirm"]
+        let cancel = app.buttons["hold-cancel"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 4))
+        XCTAssertTrue(confirm.isHittable && cancel.isHittable)
+        XCTAssertTrue(app.frame.contains(confirm.frame) && app.frame.contains(cancel.frame))
+        XCTAssertLessThanOrEqual(confirm.frame.maxY, cancel.frame.minY)
+        keepScreenshot(app, named: "pair-again-largest-text")
+        cancel.tap()
+        XCTAssertTrue(app.buttons["record-message"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["pairing-paste"].exists)
+
+        app.buttons["About"].tap()
+        XCTAssertTrue(change.waitForExistence(timeout: 4))
+        change.tap()
+        XCTAssertTrue(confirm.waitForExistence(timeout: 4))
+        confirm.press(forDuration: 1.3)
+        let back = app.buttons["previous-chat"]
+        XCTAssertTrue(back.waitForExistence(timeout: 4))
+        XCTAssertTrue(back.isHittable && app.frame.contains(back.frame))
+        XCTAssertTrue(app.buttons["pairing-paste"].isHittable)
+        keepScreenshot(app, named: "previous-chat-largest-text")
+    }
+
     func testParentSetupAtLargestDynamicType() {
         let app = XCUIApplication()
         app.launchArguments = ["-uitest-role-picker", "-AppleLanguages", "(en)",
@@ -449,7 +569,7 @@ extension LaunchTests {
         parent.tap()
         let paste = app.buttons["pairing-paste"]
         XCTAssertTrue(paste.waitForExistence(timeout: 5))
-        if !app.frame.contains(paste.frame) { app.swipeUp() }
+        XCTAssertLessThanOrEqual(paste.frame.maxY, app.frame.maxY - 8)
         XCTAssertTrue(app.frame.contains(paste.frame))
         XCTAssertGreaterThanOrEqual(paste.frame.height, 60)
         keepScreenshot(app, named: "paste-largest-text")

@@ -116,6 +116,22 @@ extension ReleaseTests {
         XCTAssertEqual(host.directPreview(saved: saved, recent: .init(text: "Bye", at: 30)), "Bye")
     }
 
+    func testUndatedHostRowsDoNotHideRepliesOrEraseKnownOrdering() {
+        let unknown = FamilyConversation.Message(id: "current-prompt", sender: "user", text: "Hi", at: nil)
+        let reply = FamilyMember.Direct(text: "On my way", at: 20)
+        let thread = FamilyConversation(id: "1", label: "Mom", messages: [unknown], parent: "p")
+        XCTAssertEqual(thread.directPreview(saved: reply, recent: nil), reply.text)
+        XCTAssertEqual(thread.directPreview(saved: nil, recent: reply), reply.text)
+        let photo = FamilyMember.Direct(text: "Photo", at: 19)
+        XCTAssertEqual(thread.directPreview(saved: photo, recent: reply), reply.text)
+        XCTAssertEqual(thread.directPreview(saved: reply, recent: photo), reply.text)
+        XCTAssertEqual(thread.directPreview(saved: .init(text: "Photo", at: 20), recent: reply), reply.text)
+        let later = FamilyConversation(id: "1", label: "Mom", messages: [
+            .init(id: "msg-1", sender: "user", text: "Where?", at: 21), unknown
+        ], parent: "p")
+        XCTAssertNil(later.directPreview(saved: reply, recent: nil))
+    }
+
     func testReminderToggleIsAvailableAfterFailure() {
         XCTAssertTrue(ReminderState.asking.busy)
         XCTAssertTrue(ReminderState.registering.busy)
@@ -123,5 +139,26 @@ extension ReleaseTests {
         XCTAssertFalse(ReminderState.failed("offline").busy)
         XCTAssertFalse(ReminderState.enabled.busy)
         XCTAssertFalse(ReminderState.disabled.busy)
+    }
+}
+
+extension ReleaseTests {
+    func testOfflinePhotoUsesOriginalSessionAndPromptRevision() throws {
+        let data = Data("""
+        {"members":[],"conversations":[
+          {"id":"new","parent":"p","label":"Mom","messages":[]},
+          {"id":"old","parent":"p","label":"Mom","messages":[
+            {"id":"current-prompt","sender":"user","text":"[照片]","hasPhoto":true,"mediaID":"revision"}
+          ]}
+        ]}
+        """.utf8)
+        let thread = try XCTUnwrap(JSONDecoder().decode(FamilyOverview.self, from: data).threads.first)
+        let photo = try XCTUnwrap(thread.messages.first)
+        XCTAssertEqual(photo.hasPhoto, true)
+        XCTAssertEqual(photo.mediaQuery(in: thread.id), [
+            URLQueryItem(name: "session", value: "old"),
+            URLQueryItem(name: "id", value: "current-prompt"),
+            URLQueryItem(name: "mediaID", value: "revision")
+        ])
     }
 }

@@ -173,7 +173,7 @@ private struct ParentScreen: View {
                 ChatScreen(model: model, switchRole: switchRole)
             } else if loadFailed {
                 ContentUnavailableView {
-                    Label("无法使用手机身份", systemImage: "lock")
+                    Label("无法使用手机身份", image: "LuLock")
                 } description: {
                     Text("无法访问钥匙串中的身份。请解锁手机后重试。")
                 } actions: {

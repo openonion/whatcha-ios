@@ -57,6 +57,9 @@ final class ChatModel: ObservableObject {
             snapshot.title = "Alex"
             snapshot.lines = [Line(fromParent: true, text: "How was your day?", at: 1),
                               Line(fromParent: false, text: "All good", at: 2)]
+            if ProcessInfo.processInfo.arguments.contains("-uitest-legacy-photo") {
+                snapshot.lines = [Line(fromParent: true, text: "[照片]", at: 1)]
+            }
             if ProcessInfo.processInfo.arguments.contains("-uitest-reconnecting") {
                 snapshot.lines = [Line(fromParent: true, text: "Hi", at: 1, delivery: .queued)]
                 status = .connecting
@@ -182,7 +185,7 @@ final class ChatModel: ObservableObject {
                 if combined.count != lines.count {
                     snapshot.lines = combined
                     save()
-                    if page.messages.count == 100 { delay = 0 }
+                    if page.messages.count == 100 || page.messages.contains(where: { $0.media != nil }) { delay = 0 }
                 }
             } catch {
                 guard !Task.isCancelled, childMessagesOrigin == origin, pairing?.agent == agent else { return }

@@ -22,12 +22,21 @@ enum FamilyDesign {
     static let danger = role(0xC62828, 0xF87171)
     static let dangerSoft = role(0xFBE9E9, 0x381C20)
     static let body = Font.custom("OOJakarta-Regular", size: 16, relativeTo: .body)
+    static let bodyLeading: CGFloat = max(0, 16 * 1.6 - (UIFont(name: "OOJakarta-Regular", size: 16)?.lineHeight ?? 20))
     static let button = Font.custom("OOJakarta-SemiBold", size: 16, relativeTo: .body)
     static let title = Font.custom("OOBricolage-Heading", size: 24, relativeTo: .title2)
     static let mono = Font.custom("OOMono-Medium", size: 16, relativeTo: .body)
     static let green = Color(uiColor: rgb(0x22D27A))
     static let ink = Color(uiColor: rgb(0x0F1411))
     static let primaryLabel = role(0xFFFFFF, 0x0F1411)
+}
+
+struct FamilyMessageType: ViewModifier {
+    @ScaledMetric(relativeTo: .body) private var spacing = FamilyDesign.bodyLeading
+
+    func body(content: Content) -> some View {
+        content.font(FamilyDesign.body).lineSpacing(spacing)
+    }
 }
 
 struct FamilyAction: ButtonStyle {
@@ -43,8 +52,8 @@ struct FamilyAction: ButtonStyle {
     }
 
     func makeBody(configuration: Configuration) -> some View {
-        let fill = kind != .secondary ? FamilyDesign.text : FamilyDesign.surface
-        let label = kind != .secondary ? FamilyDesign.primaryLabel : FamilyDesign.text
+        let fill = kind == .confirm ? FamilyDesign.green : (kind == .start ? FamilyDesign.text : FamilyDesign.surface)
+        let label = kind == .confirm ? FamilyDesign.ink : (kind == .start ? FamilyDesign.primaryLabel : FamilyDesign.text)
         return configuration.label
             .transaction { $0.animation = nil }
             .font(FamilyDesign.button)
@@ -165,6 +174,7 @@ struct FamilyPolicy: View {
         NavigationStack {
             ScrollView {
                 Text(policy.replacingOccurrences(of: "**", with: "")).textSelection(.enabled).padding()
+                    .accessibilityIdentifier("family-policy-content")
             }
             .navigationTitle("隐私政策")
             .toolbar { Button("关闭") { dismiss() } }
@@ -177,6 +187,7 @@ struct FamilyHold: View {
     let consequence: String
     let confirm: () -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var pressing = false
     @State private var confirmed = false
 
@@ -189,10 +200,19 @@ struct FamilyHold: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 12) {
                 Text(name).font(FamilyDesign.title)
                 Text(consequence)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(20)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 8) {
                 Text("按住确认")
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
                     .font(FamilyDesign.button)
                     .foregroundStyle(FamilyDesign.danger)
                     .padding().frame(maxWidth: .infinity, minHeight: 48)
@@ -200,10 +220,15 @@ struct FamilyHold: View {
                     .opacity(pressing ? 0.65 : 1)
                     .onLongPressGesture(minimumDuration: 1, perform: commit, onPressingChanged: { pressing = $0 })
                     .accessibilityAddTraits(.isButton)
+                    .accessibilityIdentifier("hold-confirm")
                     .accessibilityHint(Text(consequence))
                     .accessibilityAction(named: Text("按住确认")) { commit() }
                 Button("取消") { dismiss() }.frame(maxWidth: .infinity, minHeight: 48)
-            }.padding(24)
-        }.presentationDetents([.medium, .large])
+                    .accessibilityIdentifier("hold-cancel")
+            }
+            .padding(.horizontal, 16).padding(.vertical, 8)
+            .background(.regularMaterial)
+        }
+        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
     }
 }
