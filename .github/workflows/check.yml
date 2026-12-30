@@ -1,0 +1,83 @@
+name: Apple builds and tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apple-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: app
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: app
+          persist-credentials: false
+
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Choose an iPhone on the newest installed iOS runtime
+        run: |
+          xcodebuild -version
+          echo "xcode=$(xcodebuild -version | awk '/Build version/{print $3}')" >> "$GITHUB_ENV"
+          xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          phones = [(tuple(map(int, runtime.split("iOS-")[-1].split("-"))),
+                     device["name"].endswith(" Pro"), device["name"], device["udid"])
+                    for runtime, devices in json.load(sys.stdin)["devices"].items()
+                    if ".iOS-" in runtime for device in devices if device["name"].startswith("iPhone")]
+          if not phones:
+              sys.exit("No available iPhone simulator for the selected Xcode")
+          version, _, name, udid = max(phones)
+          print(name, version, file=sys.stderr)
+          print("phone=" + udid)
+          ' >> "$GITHUB_ENV"
+
+      - uses: actions/cache@v5
+        with:
+          path: ~/Library/Caches/org.swift.swiftpm
+          key: spm-${{ runner.os }}-${{ runner.arch }}-${{ env.xcode }}-${{ hashFiles('app/**/Package.resolved', 'app/**/Package.swift', 'app/*.xcodeproj/project.pbxproj') }}
+
+      - name: Build Debug with tests and Release
+        id: build
+        run: |
+          build() {
+            local platform=$1 destination=$2
+            local args=(-project Whatcha.xcodeproj -scheme Whatcha
+              -destination "$destination" -derivedDataPath "$RUNNER_TEMP/$platform"
+              CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER=)
+            xcodebuild -quiet "${args[@]}" -configuration Debug build-for-testing
+            xcodebuild -quiet "${args[@]}" -configuration Release build
+          }
+          build iPhone "platform=iOS Simulator,id=$phone"
+
+      - name: Run iPhone unit and UI tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          xcodebuild -quiet -project Whatcha.xcodeproj -scheme Whatcha -configuration Debug \
+            -destination "platform=iOS Simulator,id=$phone" -derivedDataPath "$RUNNER_TEMP/iPhone" \
+            -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/iPhone.xcresult" \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
+            test-without-building
+
+      - uses: actions/upload-artifact@v6
+        if: failure()
+        with:
+          name: failed-tests
+          path: ${{ runner.temp }}/*.xcresult
+          if-no-files-found: ignore
+          retention-days: 3

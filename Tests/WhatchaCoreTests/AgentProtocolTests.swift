@@ -113,3 +113,13 @@ final class AgentProtocolTests: XCTestCase {
                        .connected("saved", running: false, history: []))
     }
 }
+
+extension AgentProtocolTests {
+    func testCreditErrorCodeDoesNotExposeProviderText() throws {
+        var protocolState = link()
+        for frame in [#"{"type":"ERROR","code":402,"message":"private detail"}"#,
+                      #"{"type":"ERROR","status_code":"402"}"#] {
+            XCTAssertEqual(try protocolState.receive(frame).event, .error("Insufficient credits"))
+        }
+    }
+}

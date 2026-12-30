@@ -5,15 +5,11 @@ import SwiftUI
 import UIKit
 import WhatchaCore
 
-private let chatBackground = Color(red: 237/255, green: 237/255, blue: 237/255)
-private let barBackground = Color(red: 247/255, green: 247/255, blue: 247/255)
-private let parentGreen = Color(red: 149/255, green: 236/255, blue: 105/255)
-private let wechatGreen = Color(red: 7/255, green: 193/255, blue: 96/255)
-private let privacyPolicyURL = URL(string: "https://github.com/openonion/whatcha-ios/blob/main/PRIVACY.md")!
-
 struct ChatScreen: View {
     @ObservedObject var model: ChatModel
     let switchRole: () -> Void
+    @State private var invitation: String?
+    @State private var privacy = false
     @State private var draft = ""
     @StateObject private var media = ChatMedia()
     @State private var selection: PhotosPickerItem?
@@ -24,29 +20,30 @@ struct ChatScreen: View {
     @State private var slowReply = false
     @FocusState private var typing: Bool
     @Environment(\.scenePhase) private var scenePhase
-    @ScaledMetric private var bodySize: CGFloat = 24
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var largeText: Bool { typeSize.isAccessibilitySize }
+    @ScaledMetric private var bodySize: CGFloat = 16
 
     var body: some View {
         VStack(spacing: 0) {
             if model.needsPairing { unpaired } else { chat }
         }
-        .font(.system(size: bodySize))
-        .foregroundStyle(Color(red: 17/255, green: 17/255, blue: 17/255))
-        .background(chatBackground.ignoresSafeArea())
-        .confirmationDialog("重新配对", isPresented: $confirmPairingChange, titleVisibility: .visible) {
-            Button("重新配对", role: .destructive) {
+        .font(FamilyDesign.body)
+        .foregroundStyle(FamilyDesign.text)
+        .background(FamilyDesign.paper.ignoresSafeArea())
+        .sheet(isPresented: $privacy) { FamilyPolicy() }
+        .sheet(isPresented: $confirmPairingChange) {
+            FamilyHold(name: model.displayName, consequence: String(localized: "请孩子发来新邀请。新配对成功后，这部手机上的旧聊天会被替换。")) {
                 draft = ""
                 media.cancelRecording()
                 model.beginPairingReplacement()
             }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("请孩子发来新口令。新配对成功后，这部手机上的旧聊天会被替换。")
         }
+        .onDisappear { media.cancelRecording() }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active {
                 typing = false
-                media.cancelRecording()
+                if phase == .background || media.recording { media.cancelRecording() }
             }
         }
         .task(id: scenePhase == .active ? model.childMessagesOrigin : nil) {
@@ -63,15 +60,14 @@ struct ChatScreen: View {
         .task(id: selection) {
             guard let selection else { return }
             do {
-                guard let data = try await selection.loadTransferable(type: Data.self),
-                      let jpeg = ChatMedia.photo(data) else { throw CocoaError(.fileReadCorruptFile) }
-                try Task.checkCancellation()
+                let jpeg = try await ChatMedia.loadPhoto(selection)
+                guard !Task.isCancelled, self.selection == selection else { return }
+                media.error = nil
                 previewIsDraft = true
                 preview = jpeg
-            } catch is CancellationError {
-                return
             } catch {
-                media.error = "无法读取这张照片，请重新选择。"
+                if Task.isCancelled { return }
+                media.error = String(localized: "无法读取这张照片，请重新选择。")
             }
             self.selection = nil
         }
@@ -100,8 +96,19 @@ struct ChatScreen: View {
 
     private var unpaired: some View {
         VStack(spacing: 0) {
-            if model.status == .refused { statusStrip("口令过期或用过了，\n请孩子重新发一条") }
-            if model.status == .offline, let trouble = statusText(model.status) { statusStrip(trouble) }
+            if model.replacingPairing {
+                Button("返回原来的聊天") {
+                    invitation = nil
+                    model.cancelPairingReplacement()
+                }
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 16).frame(maxWidth: .infinity, minHeight: 48)
+                .padding(.vertical, 8)
+                .accessibilityIdentifier("previous-chat")
+            }
+            if model.status == .refused { statusStrip(String(localized: "邀请过期或用过了，\n请孩子重新发一条")) }
+            if model.status == .offline, let trouble = statusText(model.status) { statusStrip(NSLocalizedString(trouble, comment: "")) }
             pairingPrompt
         }
     }
@@ -109,14 +116,30 @@ struct ChatScreen: View {
     private var pairingPrompt: some View {
         GeometryReader { geometry in
             ScrollView {
-                VStack(spacing: 28) {
-                    Text("复制孩子发来的整条邀请，\n再点下方「粘贴」")
-                        .font(.system(size: bodySize, weight: .medium))
-                        .lineSpacing(8)
-                        .multilineTextAlignment(.center)
+                VStack(alignment: .leading, spacing: 20) {
+                    Text(largeText ? String(localized: "粘贴孩子发来的邀请")
+                         : String(localized: "复制孩子发来的整条邀请，\n再点下方「粘贴」"))
+                        .font(largeText ? FamilyDesign.body : FamilyDesign.title)
+                        .lineSpacing(largeText ? 2 : 8)
+                        .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
-                    FamilyPasteControl(identifier: "pairing-paste", onPaste: model.paste, onFailure: model.needsClipboardRetry)
-                        .frame(width: 240, height: max(72, bodySize * 3))
+                    FamilyPasteControl(identifier: "pairing-paste", onPaste: { value, _ in
+                        if Pairing.parse(value) != nil, Pairing.childName(in: value) != nil {
+                            invitation = value
+                        } else {
+                            invitation = nil
+                            model.paste(value)
+                        }
+                    }, onFailure: model.needsClipboardRetry)
+                        .frame(maxWidth: largeText ? .infinity : 240)
+                        .frame(minHeight: max(60, bodySize * 1.8))
+                    if let invitation, let name = Pairing.childName(in: invitation) {
+                        Text(name).font(FamilyDesign.title)
+                        Button("连接") {
+                            self.invitation = nil
+                            model.paste(invitation)
+                        }.buttonStyle(FamilyAction(.confirm)).accessibilityIdentifier("connect-invitation")
+                    }
                     if model.status == .connecting {
                         ProgressView("正在连接家人…")
                             .font(.callout)
@@ -128,13 +151,12 @@ struct ChatScreen: View {
                         Text(error)
                             .foregroundStyle(FamilyDesign.danger)
                             .font(.title3)
-                            .multilineTextAlignment(.center)
+                            .multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    if model.replacingPairing { Button("返回原来的聊天") { model.cancelPairingReplacement() } }
-                    HStack(spacing: 24) {
+                    VStack(alignment: .leading, spacing: 12) {
                         Button("选择身份", action: switchRole)
-                        Link("隐私政策", destination: privacyPolicyURL)
+                        Button("隐私政策") { privacy = true }
                     }
                     .font(.body)
                     .frame(minHeight: 48)
@@ -148,67 +170,85 @@ struct ChatScreen: View {
 
     private var chat: some View {
         VStack(spacing: 0) {
-            Text(model.header)
-                .font(.system(size: bodySize, weight: .medium))
+            VStack(spacing: 2) {
+                Text(largeText ? model.displayName : model.header)
+                    .font(FamilyDesign.title)
+                    .accessibilityIdentifier("chat-title")
+                if largeText && model.status == .connecting {
+                    Text("正在连接…").font(.caption).foregroundStyle(FamilyDesign.muted)
+                        .accessibilityIdentifier("chat-connecting")
+                }
+            }
+                .lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
+                .layoutPriority(1)
                 .frame(maxWidth: .infinity, minHeight: 60)
-                .padding(.horizontal, 60)
+                .padding(.leading, 16).padding(.trailing, 60)
                 .padding(.vertical, 4)
                 .accessibilityAddTraits(.isHeader)
                 .overlay(alignment: .trailing) {
                     Menu {
-                        Link("隐私政策", destination: privacyPolicyURL)
+                        Button("隐私政策") { privacy = true }
                         Button("重新配对") { confirmPairingChange = true }
                         Button("选择身份", action: switchRole)
                     } label: {
-                        Image(systemName: "info.circle")
+                        Image("LuEllipsis")
                             .font(.body)
                             .frame(width: 60, height: 60)
                     }
                     .accessibilityLabel("关于")
                 }
             Divider()
-            if let trouble = statusText(model.status) { statusStrip(trouble) }
-            if model.status == .online && model.childMessagesOrigin == nil {
-                Text("这条口令只能收到 AI 代答。要收本人回复，请孩子发完整的新邀请。")
-                    .font(.callout).padding(8)
-            } else if model.status == .online && model.directRepliesDelayed {
-                statusStrip("本人回复暂时收不到，正在自动重试。").font(.callout)
+            if largeText {
+                conversation
+            } else {
+                notices
+                if model.lines.isEmpty { emptyChat } else { conversation }
             }
-            if slowReply && model.status == .online {
-                Button("等得有点久，检查连接") { model.checkConnection() }
-                    .font(.callout)
-                    .padding(8)
-            }
-            if model.lines.isEmpty { emptyChat } else { conversation }
             if showsComposer(model.status) { composer }
+        }
+    }
+
+    @ViewBuilder private var notices: some View {
+        if let trouble = statusText(model.status) { statusStrip(NSLocalizedString(trouble, comment: "")) }
+        if model.status == .online && model.childMessagesOrigin == nil {
+            Text("这条邀请只能收到 AI 代答。要收本人回复，请孩子发完整的新邀请。")
+                .font(.callout).padding(8)
+        } else if model.status == .online && model.directRepliesDelayed {
+            statusStrip(String(localized: "本人回复暂时收不到，正在自动重试。")).font(.callout)
+        }
+        if slowReply && model.status == .online {
+            Button("等得有点久，检查连接") { model.checkConnection() }
+                .font(.callout)
+                .padding(8)
         }
     }
 
     private func statusStrip(_ text: String) -> some View {
         HStack(spacing: 12) {
-            RedBang()
             Text(text).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity, minHeight: 60)
-        .background(Color(red: 253/255, green: 236/255, blue: 236/255))
+        .foregroundStyle(FamilyDesign.danger)
+        .background(FamilyDesign.dangerSoft)
     }
 
     private var emptyChat: some View {
-        VStack(spacing: 12) {
-            Text(emptyChatHint(model.snapshot.title, status: model.status))
+        VStack(alignment: .leading, spacing: 12) {
+            Text(showsComposer(model.status) ? String(localized: "想知道孩子在干嘛，\n就在下面问\(model.displayName)，\n打字就行") : String(localized: "还没连上，\n请让孩子帮忙看看"))
             if model.status == .online {
-                Text("AI 可以先代答。收到代答不代表本人已读。")
+                Text("AI 服务可用时可能先代答，代答不代表本人已读。")
                     .font(.callout)
             }
         }
         .foregroundStyle(.secondary)
-        .multilineTextAlignment(.center)
+        .multilineTextAlignment(.leading)
         .lineSpacing(8)
-        .padding(.horizontal, 40)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     private var conversation: some View {
@@ -216,10 +256,14 @@ struct ChatScreen: View {
             ScrollViewReader { scroll in
                 ScrollView {
                     LazyVStack(spacing: 16) {
+                        if largeText {
+                            notices
+                            if model.lines.isEmpty { emptyChat.fixedSize(horizontal: false, vertical: true) }
+                        }
                         ForEach(Array(model.lines.enumerated()), id: \.element.id) { index, line in
                             VStack(spacing: 16) {
                                 if showsTime(index) { timeLabel(line.at) }
-                                MessageRow(line: line, agentName: model.snapshot.title,
+                                MessageRow(line: line, agentName: model.displayName,
                                            retry: { model.retry(line) }, play: {
                                                if case .photo(let data) = line.attachment {
                                                    previewIsDraft = false
@@ -229,6 +273,10 @@ struct ChatScreen: View {
                                                }
                                            })
                             }
+                        }
+                        if largeText, let error = media.error {
+                            Text(error).font(.callout).foregroundStyle(FamilyDesign.danger)
+                                .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 12)
                         }
                         Color.clear.frame(height: 1).id("thread-end")
                     }
@@ -260,66 +308,88 @@ struct ChatScreen: View {
     private var composer: some View {
         VStack(spacing: 0) {
             Divider()
-            if let error = media.error {
-                Text(error).font(.footnote).foregroundStyle(.red).padding(.horizontal, 12)
+            if !largeText, let error = media.error {
+                Text(error).font(.footnote).foregroundStyle(FamilyDesign.danger).padding(.horizontal, 12)
             }
-            HStack(spacing: 20) {
+            if selection != nil { PhotoLoading { selection = nil } }
+            HStack(spacing: 12) {
                 if media.recording {
-                    Button("取消录音") { media.cancelRecording() }
-                    Button("发送语音") {
-                        if let attachment = media.finishRecording() { sendAttachment(attachment) }
+                    Button { media.cancelRecording() } label: {
+                        Label("取消录音", image: "LuX")
                     }
+                    Button {
+                        if let attachment = media.finishRecording() { sendAttachment(attachment) }
+                    } label: { Label("发送语音", image: "LuSend") }
                 } else {
                     Button { Task { await media.startRecording() } } label: {
-                        Label("录音", systemImage: "mic")
+                        Label(media.startingRecording ? String(localized: "正在开始录音") : String(localized: "录音"), image: "LuMic")
                     }
-                    PhotosPicker(selection: $selection, matching: .images) {
-                        Label("照片", systemImage: "photo")
+                    .accessibilityIdentifier("record-message")
+                    .disabled(media.startingRecording)
+                    PhotosPicker(selection: $selection, matching: .images, preferredItemEncoding: .current) {
+                        Label("照片", image: "FamilyPicture")
                     }
                 }
                 Spacer()
             }
+            .labelStyle(.iconOnly).buttonStyle(AccessibleMediaButton())
             .font(.body)
             .padding(.horizontal, 12)
             .frame(minHeight: 44)
             HStack(alignment: .bottom, spacing: 8) {
                 TextField("写消息", text: $draft, axis: .vertical)
-                    .lineLimit(1...4)
+                    .lineLimit(1...(largeText ? 2 : 4))
                     .padding(.horizontal, 12)
-                    .padding(.vertical, 13)
+                    .padding(.vertical, largeText ? 4 : 13)
                     .frame(minHeight: 60)
-                    .background(.white, in: RoundedRectangle(cornerRadius: 6))
+                    .background(FamilyDesign.surface, in: RoundedRectangle(cornerRadius: 14))
                     .focused($typing)
                     .accessibilityLabel("消息")
-                    .tint(wechatGreen)
+                    .accessibilityIdentifier("parent-draft")
+                    .tint(FamilyDesign.text)
                 if !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Button {
+                        typing = false
                         model.send(draft)
                         draft = ""
                     } label: {
-                        Text("发送")
-                            .foregroundStyle(Color.black)
-                            .frame(minWidth: 88, minHeight: 60)
-                            .background(wechatGreen, in: RoundedRectangle(cornerRadius: 6))
+                        Group {
+                            if largeText { Image("LuArrowUp").font(.system(size: 24, weight: .bold)) }
+                            else { Text("发送") }
+                        }
+                            .accessibilityLabel("发送")
+                            .foregroundStyle(FamilyDesign.ink)
+                            .frame(minWidth: largeText ? 52 : 88, minHeight: 48)
+                            .background(FamilyDesign.green, in: Capsule())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityIdentifier("send-message")
                 }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
         }
-        .background(barBackground)
+        .background(FamilyDesign.well)
     }
 
     private func sendAttachment(_ attachment: ChatAttachment) {
+        typing = false
         model.send(attachment.prompt, attachment: attachment)
+    }
+}
+
+struct AccessibleMediaButton: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.frame(minWidth: 36, minHeight: 36)
+            .background(FamilyDesign.surface, in: Capsule())
+            .frame(minWidth: 48, minHeight: 48).contentShape(Rectangle())
+            .opacity(configuration.isPressed ? 0.6 : 1)
     }
 }
 
 struct FamilyPasteControl: UIViewRepresentable {
     let identifier: String
-    var management = false
-    var onPaste: (String) -> Void
+    var onPaste: (String, Int) -> Void
     var onFailure: () -> Void
 
     func makeCoordinator() -> Recipient { Recipient(onPaste: onPaste, onFailure: onFailure) }
@@ -328,8 +398,8 @@ struct FamilyPasteControl: UIViewRepresentable {
         let configuration = UIPasteControl.Configuration()
         configuration.displayMode = .labelOnly
         configuration.cornerStyle = .capsule
-        configuration.baseBackgroundColor = management ? UIColor(FamilyDesign.text) : UIColor(FamilyDesign.success)
-        configuration.baseForegroundColor = management ? UIColor(FamilyDesign.primaryLabel) : .white
+        configuration.baseBackgroundColor = UIColor(FamilyDesign.text)
+        configuration.baseForegroundColor = UIColor(FamilyDesign.primaryLabel)
         let control = UIPasteControl(configuration: configuration)
         control.target = context.coordinator
         control.accessibilityIdentifier = identifier
@@ -342,14 +412,20 @@ struct FamilyPasteControl: UIViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: UIPasteControl, context: Context) -> CGSize? {
-        proposal.replacingUnspecifiedDimensions(by: CGSize(width: 240, height: 72))
+        // Keep the system paste action and allow its localized label to grow with Larger Text.
+        let intrinsic = uiView.intrinsicContentSize
+        let width = proposal.width ?? 240
+        let line = UIFont.preferredFont(forTextStyle: .body, compatibleWith: uiView.traitCollection).lineHeight
+        let height = proposal.height ?? 0
+        return CGSize(width: width.isFinite ? width : max(240, intrinsic.width),
+                      height: max(48, ceil(line) + 24, intrinsic.height, height.isFinite ? height : 0))
     }
 
     final class Recipient: UIResponder {
-        var onPaste: (String) -> Void
+        var onPaste: (String, Int) -> Void
         var onFailure: () -> Void
 
-        init(onPaste: @escaping (String) -> Void, onFailure: @escaping () -> Void) {
+        init(onPaste: @escaping (String, Int) -> Void, onFailure: @escaping () -> Void) {
             self.onPaste = onPaste
             self.onFailure = onFailure
             super.init()
@@ -362,9 +438,10 @@ struct FamilyPasteControl: UIViewRepresentable {
 
         override func paste(itemProviders: [NSItemProvider]) {
             guard let provider = itemProviders.first(where: { $0.canLoadObject(ofClass: NSString.self) }) else { return }
+            let change = UIPasteboard.general.changeCount
             provider.loadObject(ofClass: NSString.self) { object, _ in
                 DispatchQueue.main.async {
-                    if let text = object as? String { self.onPaste(text) }
+                    if let text = object as? String { self.onPaste(text, change) }
                     else { self.onFailure() }
                 }
             }
@@ -377,44 +454,56 @@ private struct MessageRow: View {
     let agentName: String
     let retry: () -> Void
     let play: () -> Void
-    @ScaledMetric private var bodySize: CGFloat = 24
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var largeText: Bool { typeSize.isAccessibilitySize }
+    @ScaledMetric private var bodySize: CGFloat = 16
 
     var body: some View {
         VStack(spacing: 8) {
             if !line.fromParent {
-                Text(line.childSequence == nil ? "\(agentName) · AI 代答" : "\(agentName) · 本人")
+                Text(line.childSequence == nil ? String(localized: "\(agentName) · AI 代答") : String(localized: "\(agentName) · 本人"))
                     .font(.body.weight(.medium))
                     .foregroundStyle(line.childSequence == nil ? FamilyDesign.muted : FamilyDesign.success)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.leading, 82)
+                    .padding(.leading, largeText ? 12 : 60)
                     .accessibilityHidden(true)
             }
             HStack(alignment: .top, spacing: 0) {
                 if line.fromParent { Spacer(minLength: 0) }
-                if !line.fromParent { avatar; tail }
+                if !largeText && !line.fromParent { avatar.padding(.trailing, 8) }
                 HStack(spacing: 0) {
-                    if line.fromParent { deliveryMark }
                     bubble
-                        .lineSpacing(bodySize / 6)
+                        .modifier(FamilyMessageType())
                         .padding(.horizontal, 14)
                         .padding(.vertical, 12)
                         .fixedSize(horizontal: false, vertical: true)
-                        .background(bubbleColor, in: RoundedRectangle(cornerRadius: 6))
-                        .accessibilityLabel("\(sender)：\(line.text)")
+                        .foregroundStyle(line.fromParent ? FamilyDesign.ink : FamilyDesign.text)
+                        .background(bubbleColor, in: RoundedRectangle(cornerRadius: 14))
+                        .accessibilityLabel(String(localized: "\(sender)：\(spokenContent)"))
+                        .accessibilityIdentifier(line.fromParent ? "parent-message" : (line.childSequence == nil ? "ai-reply" : "child-reply"))
                 }
-                .frame(maxWidth: line.fromParent ? 330 : 270,
+                .frame(maxWidth: largeText ? .infinity : (line.fromParent ? 330 : 270),
                        alignment: line.fromParent ? .trailing : .leading)
-                .layoutPriority(-1)
-                if line.fromParent { tail; avatar }
+                .layoutPriority(largeText ? 1 : -1)
+                if !largeText && line.fromParent { avatar.padding(.leading, 8) }
                 if !line.fromParent { Spacer(minLength: 0) }
             }
             .padding(.horizontal, 12)
+            if line.fromParent && line.delivery != .done {
+                deliveryMark.frame(maxWidth: .infinity, alignment: .trailing).padding(.horizontal, 12)
+            }
             if line.delivery == .failed {
-                Text(agentFailed)
+                Text(line.failure == .insufficientCredits
+                     ? String(localized: "AI 服务余额不足，暂时无法代答。请联系孩子检查余额，或等孩子本人回复。")
+                     : NSLocalizedString(agentFailed, comment: ""))
                     .font(.system(size: bodySize * 0.75))
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 40)
+                    .foregroundStyle(FamilyDesign.danger)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(12).background(FamilyDesign.dangerSoft, in: RoundedRectangle(cornerRadius: 14))
+                    .padding(.horizontal, 12)
+                if line.failure != .insufficientCredits {
+                    Button("重试", action: retry).frame(minHeight: 44)
+                }
             }
         }
     }
@@ -426,24 +515,30 @@ private struct MessageRow: View {
             }
             .buttonStyle(.plain).accessibilityHint("查看照片")
         } else if case .voice(_, let seconds) = line.attachment {
-            Button(action: play) { Label("\(seconds) 秒", systemImage: "waveform") }
+            Button(action: play) { Label(String(localized: "\(seconds) 秒"), image: "LuPlay") }
                 .buttonStyle(.plain).accessibilityHint("播放或停止语音")
         } else if !line.fromParent {
-            Button(action: play) { Text(line.text).multilineTextAlignment(.leading) }
+            Button(action: play) { Text(ChatAttachment.localizedText(line.text)).multilineTextAlignment(.leading) }
                 .buttonStyle(.plain).accessibilityHint("朗读或停止")
         } else {
-            Text(line.text)
+            Text(ChatAttachment.localizedText(line.text))
         }
     }
 
+    private var spokenContent: String {
+        if case .photo = line.attachment { return String(localized: "照片") }
+        if case .voice(_, let seconds) = line.attachment { return String(localized: "\(seconds) 秒") }
+        return ChatAttachment.localizedText(line.text, photoPrompt: String(localized: "照片"))
+    }
+
     private var sender: String {
-        if line.fromParent { return "我" }
-        return line.childSequence == nil ? "\(agentName)，AI 代答" : "\(agentName)，本人"
+        if line.fromParent { return String(localized: "我") }
+        return line.childSequence == nil ? String(localized: "\(agentName)，AI 代答") : String(localized: "\(agentName)，本人")
     }
 
     private var bubbleColor: Color {
-        if line.fromParent { return parentGreen }
-        return .white
+        if line.fromParent { return FamilyDesign.green }
+        return FamilyDesign.surface
     }
 
     private var avatar: some View {
@@ -454,83 +549,247 @@ private struct MessageRow: View {
                 Text(String(agentName.prefix(1)))
                     .font(.system(size: bodySize, weight: .semibold))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(.white)
+                    .background(FamilyDesign.surface)
             }
         }
-        .frame(width: 60, height: 60)
-        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .frame(width: 40, height: 40)
+        .clipShape(Circle())
         .accessibilityHidden(true)
     }
 
-    private var tail: some View {
-        BubbleTail(pointsLeft: !line.fromParent)
-            .fill(bubbleColor)
-            .frame(width: 8, height: 16)
-            .padding(.top, 22)
-            .padding(line.fromParent ? .trailing : .leading, 4)
-    }
-
-    private var deliveryMark: some View {
-        Group {
-            if line.delivery == .failed {
-                Button(action: retry) { RedBang().frame(width: 60, height: 60) }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("没收到回复，点一下再试")
-            } else {
-                ZStack {
-                    if line.delivery == .queued || line.delivery == .sent {
-                        VStack(spacing: 3) {
-                            ProgressView().tint(.secondary).accessibilityHidden(true)
-                            Text(line.delivery == .queued ? "待发送" : "等回复")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
-                .frame(width: 60, height: 60)
+    @ViewBuilder private var deliveryMark: some View {
+        if line.delivery == .queued || line.delivery == .sent {
+            HStack {
+                ProgressView().accessibilityHidden(true)
+                Text(line.delivery == .queued ? String(localized: "待发送") : String(localized: "等回复"))
+                    .font(.caption).lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+                    .layoutPriority(1)
+                    .foregroundStyle(FamilyDesign.muted)
+                    .accessibilityIdentifier("parent-delivery")
             }
         }
     }
 }
 
+struct PhotoLoading: View {
+    let cancel: () -> Void
+    var body: some View {
+        HStack {
+            ProgressView()
+            Text("正在读取照片…").font(.callout)
+            Button("取消", action: cancel).frame(minHeight: 44)
+                .accessibilityIdentifier("cancel-photo-load")
+        }
+    }
+}
+
+enum AudioSessionGate {
+    struct Timeout: Error {}
+    enum Failure: Error, Equatable { case noInput, prepare, start, stalled }
+    private static let queue = DispatchQueue(label: "Whatcha.recording", qos: .userInitiated)
+
+    // A blocking audio driver cannot be cancelled by a task group. The first
+    // result wins. A late recorder is still owned and cleaned up by the worker.
+    private final class Response<T: Sendable>: @unchecked Sendable {
+        private let lock = NSLock()
+        private var continuation: CheckedContinuation<T, Error>?
+
+        init(_ continuation: CheckedContinuation<T, Error>, timeout: Duration) {
+            self.continuation = continuation
+            Task.detached { [weak self] in
+                try? await Task.sleep(for: timeout)
+                self?.finish(.failure(Timeout()))
+            }
+        }
+
+        @discardableResult
+        func finish(_ result: Result<T, Error>) -> Bool {
+            lock.lock()
+            guard let target = continuation else { lock.unlock(); return false }
+            continuation = nil
+            lock.unlock()
+            target.resume(with: result)
+            return true
+        }
+
+        var expired: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return continuation == nil
+        }
+    }
+
+    static func withTimeout<T: Sendable>(
+        _ timeout: Duration,
+        operation: @escaping @Sendable () async throws -> T
+    ) async throws -> T {
+        try await withCheckedThrowingContinuation { continuation in
+            let response = Response(continuation, timeout: timeout)
+            Task.detached {
+                do { response.finish(.success(try await operation())) }
+                catch { response.finish(.failure(error)) }
+            }
+        }
+    }
+
+    static func validateInput(available: Bool, inputs: Int, sampleRate: Double) throws {
+        guard available, inputs > 0, sampleRate.isFinite, sampleRate > 0 else { throw Failure.noInput }
+    }
+
+    private struct RecorderBox: @unchecked Sendable {
+        let recorder: AVAudioRecorder
+    }
+
+    // The driver can spend several seconds opening the route. Once record()
+    // returns, give the input clock its own shorter deadline on the audio queue.
+    static func waitForInputClock(timeout: Duration = .seconds(3),
+                                  expired: () -> Bool, progress: () -> TimeInterval?) throws {
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: timeout)
+        while !expired() {
+            guard let elapsed = progress(), elapsed.isFinite else { throw Failure.stalled }
+            if elapsed >= 0.1 { return }
+            guard clock.now < deadline else { throw Failure.stalled }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        throw Timeout()
+    }
+
+    static func startRecorder(at url: URL, timeout: Duration = .seconds(8)) async throws -> AVAudioRecorder {
+        let box: RecorderBox = try await withCheckedThrowingContinuation { continuation in
+            let response = Response(continuation, timeout: timeout)
+            queue.async {
+                guard !response.expired else { return }
+                let session = AVAudioSession.sharedInstance()
+                var stage = "category"
+                var pending: AVAudioRecorder?
+                do {
+                    try session.setCategory(.playAndRecord, mode: .default, options: .defaultToSpeaker)
+                    stage = "activation"
+                    try session.setActive(true)
+                    stage = "input"
+                    // Allow a newly activated route to settle after the permission sheet.
+                    for _ in 0..<6 {
+                        if response.expired { throw Timeout() }
+                        if session.isInputAvailable && !session.currentRoute.inputs.isEmpty && session.sampleRate > 0 { break }
+                        Thread.sleep(forTimeInterval: 0.05)
+                    }
+                    let rate = session.sampleRate
+                    try validateInput(available: session.isInputAvailable,
+                                      inputs: session.currentRoute.inputs.count, sampleRate: rate)
+                    guard !response.expired else { throw Timeout() }
+                    // Use the active hardware clock instead of forcing a 16 kHz input conversion.
+                    stage = "encoder"
+                    let recorder = try AVAudioRecorder(url: url, settings: [
+                        AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: rate,
+                        AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 64_000
+                    ])
+                    pending = recorder
+                    guard recorder.prepareToRecord() else { throw Failure.prepare }
+                    guard !response.expired else { throw Timeout() }
+                    stage = "record"
+                    guard recorder.record(forDuration: 30) else { throw Failure.start }
+                    // A successful record() alone can leave a zero-length simulator file.
+                    stage = "clock"
+                    try waitForInputClock(expired: { response.expired }) {
+                        recorder.isRecording ? recorder.currentTime : nil
+                    }
+                    if response.finish(.success(RecorderBox(recorder: recorder))) { return }
+                } catch {
+                    response.finish(.failure(error))
+                    #if DEBUG
+                    let reason = error as NSError
+                    NSLog("Whatcha microphone %@ failed (%@ %ld)", stage, reason.domain, reason.code)
+                    #endif
+                }
+                pending?.stop()
+                try? FileManager.default.removeItem(at: url)
+                deactivate()
+            }
+        }
+        return box.recorder
+    }
+
+    private static func deactivate() {
+        let session = AVAudioSession.sharedInstance()
+        try? session.setActive(false, options: .notifyOthersOnDeactivation)
+        try? session.setCategory(.playback, mode: .default)
+    }
+
+    static func release() {
+        queue.async { deactivate() }
+    }
+}
+
 @MainActor
-private final class ChatMedia: ObservableObject {
+final class ChatMedia: ObservableObject {
     @Published private(set) var recording = false
+    @Published private(set) var startingRecording = false
     @Published var error: String?
     private var recorder: AVAudioRecorder?
     private var audioPlayer: AVAudioPlayer?
     private let synthesizer = AVSpeechSynthesizer()
     private var playingID: UUID?
     private var started = Date()
-    private var requestingPermission = false
+
+    private var startID: UUID?
 
     func startRecording() async {
-        guard !recording, !requestingPermission else { return }
-        requestingPermission = true
-        defer { requestingPermission = false }
+        guard !recording, !startingRecording else { return }
+        let id = UUID()
+        startID = id
+        startingRecording = true
+        defer { startingRecording = false; startID = nil }
         error = nil
-        guard await AVAudioApplication.requestRecordPermission() else {
-            error = "无法录音。请在设置中允许「在干嘛」使用麦克风。"
+        #if DEBUG
+        #if targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("-uitest-stalled-microphone") {
+            do {
+                try await AudioSessionGate.withTimeout(.seconds(2)) {
+                    try AudioSessionGate.waitForInputClock(timeout: .milliseconds(300), expired: { false }) { 0 }
+                }
+            } catch {
+                if startID == id { showFailure(error) }
+            }
+            return
+        }
+        #endif
+        if ProcessInfo.processInfo.arguments.contains("-uitest-no-microphone") {
+            showFailure(AudioSessionGate.Failure.noInput)
+            return
+        }
+        #endif
+        let allowed = await AVAudioApplication.requestRecordPermission()
+        guard startID == id else { return }
+        guard allowed else {
+            error = String(localized: "无法录音。请在设置中允许「在干嘛」使用麦克风。")
             return
         }
         stopPlayback()
         let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).m4a")
         do {
-            let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playAndRecord, mode: .default, options: .defaultToSpeaker)
-            try session.setActive(true)
-            let newRecorder = try AVAudioRecorder(url: url, settings: [
-                AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 16_000,
-                AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 32_000
-            ])
-            guard newRecorder.record(forDuration: 30) else { throw CocoaError(.fileWriteUnknown) }
+            let newRecorder = try await AudioSessionGate.startRecorder(at: url)
             recorder = newRecorder
+            guard startID == id else { cancelRecording(); return }
             started = Date()
             recording = true
         } catch {
-            try? FileManager.default.removeItem(at: url)
-            releaseAudioSession()
-            self.error = "录音未开始，请重试。"
+            if startID == id { showFailure(error) }
+        }
+    }
+
+    private func showFailure(_ failure: Error) {
+        switch failure {
+        case AudioSessionGate.Failure.noInput:
+            error = String(localized: "没有可用的麦克风，请检查音频输入。")
+        case is AudioSessionGate.Timeout, AudioSessionGate.Failure.stalled:
+            #if targetEnvironment(simulator)
+            error = String(localized: "模拟器未收到音频，请检查 Mac 的麦克风权限和输入设备。")
+            #else
+            error = String(localized: "麦克风没有响应，请检查音频输入后重试。")
+            #endif
+        default:
+            error = String(localized: "录音未开始，请重试。")
         }
     }
 
@@ -540,13 +799,14 @@ private final class ChatMedia: ObservableObject {
         stopRecording()
         defer { try? FileManager.default.removeItem(at: recorder.url) }
         guard duration >= 1, let data = try? Data(contentsOf: recorder.url), !data.isEmpty else {
-            error = "录音太短或无法读取，请再录一次。"
+            error = String(localized: "录音太短或无法读取，请再录一次。")
             return nil
         }
         return .voice(data, seconds: Int(duration.rounded()))
     }
 
     func cancelRecording() {
+        startID = nil
         guard let recorder else { return }
         stopRecording()
         try? FileManager.default.removeItem(at: recorder.url)
@@ -556,16 +816,12 @@ private final class ChatMedia: ObservableObject {
         recorder?.stop()
         recorder = nil
         recording = false
-        releaseAudioSession()
-    }
-
-    private func releaseAudioSession() {
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
+        AudioSessionGate.release()
     }
 
     func play(_ line: Line) {
         guard !recording else { return }
+        error = nil
         let tapStops = playingID == line.id && (synthesizer.isSpeaking || audioPlayer?.isPlaying == true)
         stopPlayback()
         guard !tapStops else { return }
@@ -575,11 +831,11 @@ private final class ChatMedia: ObservableObject {
                 audioPlayer = try AVAudioPlayer(data: data)
                 audioPlayer?.play()
             } catch {
-                self.error = "无法播放这条语音。"
+                self.error = String(localized: "无法播放这条语音。")
             }
         } else {
-            let utterance = AVSpeechUtterance(string: line.text)
-            utterance.voice = AVSpeechSynthesisVoice(language: "zh-CN")
+            let utterance = AVSpeechUtterance(string: ChatAttachment.localizedText(line.text))
+            utterance.voice = AVSpeechSynthesisVoice(language: Bundle.main.preferredLocalizations.first == "en" ? "en-US" : "zh-CN")
             synthesizer.speak(utterance)
         }
     }
@@ -588,6 +844,17 @@ private final class ChatMedia: ObservableObject {
         audioPlayer?.stop()
         synthesizer.stopSpeaking(at: .immediate)
         playingID = nil
+    }
+
+    // Keep image decoding and JPEG compression off the UI executor. The
+    // picker hands over its current format without an extra conversion.
+    nonisolated static func loadPhoto(_ item: PhotosPickerItem) async throws -> Data {
+        guard let data = try await item.loadTransferable(type: Data.self) else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        try Task.checkCancellation()
+        guard let jpeg = photo(data) else { throw CocoaError(.fileReadCorruptFile) }
+        return jpeg
     }
 
     nonisolated static func photo(_ data: Data) -> Data? {
@@ -604,33 +871,13 @@ private final class ChatMedia: ObservableObject {
     }
 }
 
-private struct RedBang: View {
-    @ScaledMetric private var size: CGFloat = 24
-    var body: some View {
-        Text("!").font(.system(size: size * 0.75, weight: .bold))
-            .foregroundStyle(.white)
-            .frame(width: size, height: size)
-            .background(Color(red: 250/255, green: 81/255, blue: 81/255), in: Circle())
-            .accessibilityHidden(true)
-    }
-}
-
-private struct BubbleTail: Shape {
-    let pointsLeft: Bool
-    func path(in rect: CGRect) -> Path {
-        Path { path in
-            path.move(to: CGPoint(x: pointsLeft ? rect.maxX : 0, y: 0))
-            path.addLine(to: CGPoint(x: pointsLeft ? 0 : rect.maxX, y: rect.midY))
-            path.addLine(to: CGPoint(x: pointsLeft ? rect.maxX : 0, y: rect.maxY))
-            path.closeSubpath()
-        }
-    }
-}
-
 // Same day periods and date wording as Android; local time, milliseconds in history.
 private func chatTime(at: Int64) -> String {
     let date = Date(timeIntervalSince1970: Double(at) / 1000)
     let calendar = Calendar.current
+    if Bundle.main.preferredLocalizations.first == "en" {
+        return date.formatted(date: calendar.isDateInToday(date) ? .omitted : .abbreviated, time: .shortened)
+    }
     let hour = calendar.component(.hour, from: date)
     let part: String
     switch hour {

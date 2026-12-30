@@ -20,11 +20,14 @@ final class ChatModel: ObservableObject {
     private var replacementName: String?
 
     var lines: [Line] { snapshot.lines }
-    var header: String { headerTitle(snapshot.title, lines: lines, status: status) }
+    var displayName: String {
+        snapshot.childName == nil && snapshot.title == "孩子" ? String(localized: "孩子") : snapshot.title
+    }
+    var header: String { status == .connecting ? String(localized: "\(displayName)(连接中…)") : displayName }
     var needsPairing: Bool { canPastePairing(pairing, status: status) }
     var childMessagesOrigin: URL? { pairing?.accepted == true ? pairing?.familyOrigin : nil }
 
-    init() {
+    init(identity: Identity) {
         let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         #if DEBUG
         let isolated = ProcessInfo.processInfo.environment["WHATCHA_TEST_CHAT_STORE"].flatMap(UUID.init(uuidString:))
@@ -34,18 +37,41 @@ final class ChatModel: ObservableObject {
         let fileName = isolated.map { "test-chat-\($0.uuidString).json" } ?? "chat.json"
         store = ChatStore(url: directory.appendingPathComponent(fileName))
         var saved = store.load()
+        saved.lines = saved.lines.clearingAnsweredFailures()
         saved.title = saved.childName ?? (saved.title == "小乐" ? "孩子" : saved.title)
         snapshot = saved
-        identity = Identity.loadFromKeychain()
+        self.identity = identity
         status = .unpaired
         #if DEBUG
         let unpairedTest = ProcessInfo.processInfo.arguments.contains("-uitest-unpaired")
+        let rolePickerTest = ProcessInfo.processInfo.arguments.contains("-uitest-role-picker")
         let testSuite = "ai.openonion.whatcha.UITests"
         let defaults = isolated.flatMap { UserDefaults(suiteName: testSuite + "." + $0.uuidString) }
-            ?? (unpairedTest ? UserDefaults(suiteName: testSuite)! : .standard)
+            ?? ((unpairedTest || rolePickerTest) ? UserDefaults(suiteName: testSuite)! : .standard)
         if unpairedTest { defaults.removePersistentDomain(forName: testSuite) }
         pairingStore = PairingStore(defaults: defaults)
         if unpairedTest { return }
+        if rolePickerTest, isolated != nil, ProcessInfo.processInfo.arguments.contains("-uitest-large-chat") {
+            snapshot = ChatSnapshot()
+            pairing = Pairing(agent: "0x" + String(repeating: "0", count: 64), invite: nil).afterConnected()
+            snapshot.title = "Alex"
+            snapshot.lines = [Line(fromParent: true, text: "How was your day?", at: 1),
+                              Line(fromParent: false, text: "All good", at: 2)]
+            if ProcessInfo.processInfo.arguments.contains("-uitest-legacy-photo") {
+                snapshot.lines = [Line(fromParent: true, text: "[照片]", at: 1)]
+            }
+            if ProcessInfo.processInfo.arguments.contains("-uitest-reconnecting") {
+                snapshot.lines = [Line(fromParent: true, text: "Hi", at: 1, delivery: .queued)]
+                status = .connecting
+            } else {
+                status = .online
+            }
+            return
+        }
+        if rolePickerTest {
+            if let pairing = pairingStore.load() { start(pairing) }
+            return
+        }
         #else
         pairingStore = PairingStore()
         #endif
@@ -56,7 +82,7 @@ final class ChatModel: ObservableObject {
 
     func paste(_ text: String) {
         guard needsPairing else { return }
-        pairingError = pairingPasteHint(pairing, status: status, text: text)
+        pairingError = pairingPasteHint(pairing, status: status, text: text).map { NSLocalizedString($0, comment: "") }
         if replacingPairing {
             guard pairingError == nil,
                   let proposed = pairingAfterPaste(pairing, status: status, text: text),
@@ -149,7 +175,7 @@ final class ChatModel: ObservableObject {
                 guard !Task.isCancelled, childMessagesOrigin == origin, pairing?.agent == agent else { return }
                 let code = (response as? HTTPURLResponse)?.statusCode
                 if code == 403, (try? JSONDecoder().decode(FamilyAccess.self, from: data))?.revoked == true {
-                    resetPairing(message: "此前的家人配对已撤销，请孩子重新发送口令。")
+                    resetPairing(message: String(localized: "此前的家人配对已撤销，请孩子重新发送邀请。"))
                     return
                 }
                 guard code == 200 else { throw URLError(.badServerResponse) }
@@ -159,7 +185,7 @@ final class ChatModel: ObservableObject {
                 if combined.count != lines.count {
                     snapshot.lines = combined
                     save()
-                    if page.messages.count == 100 { delay = 0 }
+                    if page.messages.count == 100 || page.messages.contains(where: { $0.media != nil }) { delay = 0 }
                 }
             } catch {
                 guard !Task.isCancelled, childMessagesOrigin == origin, pairing?.agent == agent else { return }
@@ -183,7 +209,7 @@ final class ChatModel: ObservableObject {
         start(previous)
     }
 
-    func needsClipboardRetry() { pairingError = "没能读取口令，请重新复制后再点「粘贴」。" }
+    func needsClipboardRetry() { pairingError = String(localized: "没能读取邀请，请重新复制后再点「粘贴」。") }
 
     private func resetPairing(message: String? = nil) {
         retry?.cancel()
@@ -211,7 +237,7 @@ final class ChatModel: ObservableObject {
         if replacingPairing {
             switch event {
             case .connected, .refused: break
-            case .error: pairingError = "没能连接到新的家庭服务。可重试或返回原来的聊天。"; return
+            case .error: pairingError = String(localized: "没能连接到新的家庭服务。可重试或返回原来的聊天。"); return
             default: return
             }
         }
