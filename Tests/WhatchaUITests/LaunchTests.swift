@@ -16,6 +16,7 @@ final class LaunchTests: XCTestCase {
         XCTAssertTrue(demo.isHittable)
         demo.tap()
         XCTAssertTrue(app.buttons["demo-invite"].waitForExistence(timeout: 5))
+        XCTAssertTrue(demo.waitForNonExistence(timeout: 5))
         app.buttons["demo-close"].tap()
         XCTAssertTrue(demo.waitForExistence(timeout: 5))
     }
@@ -31,6 +32,9 @@ final class LaunchTests: XCTestCase {
         demo.tap()
         let invite = app.buttons["demo-invite"]
         XCTAssertTrue(invite.waitForExistence(timeout: 5))
+        let parent = app.buttons["I’m a parent"]
+        XCTAssertTrue(parent.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["I’m a child"].exists)
         invite.tap()
         app.buttons["demo-accept"].tap()
         let input = app.descendants(matching: .any).matching(identifier: "demo-message").firstMatch
@@ -43,13 +47,16 @@ final class LaunchTests: XCTestCase {
         let role = app.buttons["demo-role"]
         if !role.isHittable { app.swipeDown() }
         role.tap()
-        app.buttons["I’m a parent"].tap()
+        XCTAssertTrue(parent.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == %@", "I’m a parent")).count, 1)
+        parent.tap()
         input.tap()
         input.typeText("See you at six")
         app.buttons["demo-send"].tap()
         XCTAssertTrue(app.staticTexts["See you at six"].waitForExistence(timeout: 5))
         app.buttons["demo-close"].tap()
         XCTAssertTrue(demo.waitForExistence(timeout: 5))
+        XCTAssertTrue(parent.waitForExistence(timeout: 5))
         demo.tap()
         XCTAssertTrue(invite.waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["See you soon"].exists)

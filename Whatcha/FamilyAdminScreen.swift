@@ -178,6 +178,7 @@ struct FamilyAdminScreen: View {
     @State private var copiedRepair = false
     @State private var canRepair = false
     @FocusState private var editingName: Bool
+    @State private var showingDemo = false
     @State private var showingInvite = false
     @State private var revoking: FamilyMember?
     @State private var confirmingExit = false
@@ -193,7 +194,7 @@ struct FamilyAdminScreen: View {
                 Text("只用手机体验").font(FamilyDesign.title)
                 Text("无需电脑或口令。在这部手机上体验邀请和双向留言，退出后不保留演示数据。")
                     .foregroundStyle(FamilyDesign.muted).fixedSize(horizontal: false, vertical: true)
-                FamilyDemoLink()
+                FamilyDemoLink(showing: $showingDemo)
                 Divider()
                 Text("连接真实家人").font(FamilyDesign.title)
                 InstallGuide()
@@ -425,6 +426,7 @@ struct FamilyAdminScreen: View {
                 }
             }
         }
+        .familyDemo(isPresented: $showingDemo)
         // Keep observing while a different conversation covers the dashboard.
         .onChange(of: scenePhase == .active && !busy ? notifications.pendingTap : nil, initial: true) { _, tap in
             guard let tap else { return }

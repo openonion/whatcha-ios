@@ -74,6 +74,7 @@ struct FamilyAction: ButtonStyle {
 }
 
 struct FamilyEntry: View {
+    @State private var showingDemo = false
     let parent: () -> Void
     let child: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -100,7 +101,7 @@ struct FamilyEntry: View {
                         .buttonStyle(FamilyAction(.secondary))
                         .padding(.horizontal, typeSize.isAccessibilitySize ? 0 : 16)
                         .padding(.top, 16)
-                    FamilyDemoLink().padding(.horizontal, 8).padding(.top, 16)
+                    FamilyDemoLink(showing: $showingDemo).padding(.horizontal, 8).padding(.top, 16)
                     FamilyPrivacy()
                         .padding(.top, 16)
                 }
@@ -112,6 +113,7 @@ struct FamilyEntry: View {
         }
         .foregroundStyle(FamilyDesign.text)
         .background(FamilyDesign.paper.ignoresSafeArea())
+        .familyDemo(isPresented: $showingDemo)
     }
 }
 
@@ -236,13 +238,19 @@ struct FamilyHold: View {
     }
 }
 
+extension View {
+    func familyDemo(isPresented: Binding<Bool>) -> some View {
+        accessibilityHidden(isPresented.wrappedValue)
+            .fullScreenCover(isPresented: isPresented) { FamilyDemo() }
+    }
+}
+
 struct FamilyDemoLink: View {
-    @State private var showing = false
+    @Binding var showing: Bool
     var body: some View {
         Button("体验演示家庭") { showing = true }
             .buttonStyle(FamilyAction(.secondary))
             .accessibilityIdentifier("open-demo-family")
-            .fullScreenCover(isPresented: $showing) { FamilyDemo() }
     }
 }
 
