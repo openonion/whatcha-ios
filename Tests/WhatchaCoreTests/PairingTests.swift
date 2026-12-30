@@ -1,3 +1,4 @@
+import CryptoKit
 import XCTest
 @testable import WhatchaCore
 
@@ -303,7 +304,15 @@ extension PairingTests {
         XCTAssertEqual(request.value(forHTTPHeaderField: "X-Whatcha-Parent"), identity.address)
         XCTAssertEqual(request.value(forHTTPHeaderField: "X-Whatcha-Time"), "123")
         let proof = "whatcha-no-ai-v1\n\(expected.agent)\n\(identity.address)\n123"
-        XCTAssertEqual(request.value(forHTTPHeaderField: "X-Whatcha-Signature"), identity.sign(Data(proof.utf8)))
+        // CryptoKit can produce different valid signatures for the same proof.
+        let hex = try XCTUnwrap(request.value(forHTTPHeaderField: "X-Whatcha-Signature"))
+        XCTAssertEqual(hex.count, 128)
+        let signature = try Data(stride(from: 0, to: hex.count, by: 2).map { offset in
+            try XCTUnwrap(UInt8(hex.dropFirst(offset).prefix(2), radix: 16))
+        })
+        let publicKey = try Curve25519.Signing.PrivateKey(rawRepresentation: identity.seed).publicKey
+        XCTAssertTrue(publicKey.isValidSignature(signature, for: Data(proof.utf8)))
+        XCTAssertFalse(publicKey.isValidSignature(signature, for: Data((proof + "\n").utf8)))
         let yes = Data(#"{"no_ai":true}"#.utf8)
         XCTAssertTrue(Pairing.confirmedDirect(status: 200, data: yes))
         for status in [nil, 201, 302, 401, 403, 404, 500] {

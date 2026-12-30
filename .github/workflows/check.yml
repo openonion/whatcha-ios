@@ -52,6 +52,9 @@ jobs:
           path: ~/Library/Caches/org.swift.swiftpm
           key: spm-${{ runner.os }}-${{ runner.arch }}-${{ env.xcode }}-${{ hashFiles('app/**/Package.resolved', 'app/**/Package.swift', 'app/*.xcodeproj/project.pbxproj') }}
 
+      - name: Boot the selected simulator before building
+        run: xcrun simctl bootstatus "$phone" -b
+
       - name: Build Debug with tests and Release
         id: build
         run: |
@@ -68,11 +71,33 @@ jobs:
       - name: Run iPhone unit and UI tests
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
-          xcodebuild -quiet -project Whatcha.xcodeproj -scheme Whatcha -configuration Debug \
-            -destination "platform=iOS Simulator,id=$phone" -derivedDataPath "$RUNNER_TEMP/iPhone" \
-            -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/iPhone.xcresult" \
-            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
-            test-without-building
+          run_tests() {
+            xcodebuild -quiet -project Whatcha.xcodeproj -scheme Whatcha -configuration Debug \
+              -destination "platform=iOS Simulator,id=$phone" -derivedDataPath "$RUNNER_TEMP/iPhone" \
+              -parallel-testing-enabled NO -resultBundlePath "$1" \
+              CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
+              test-without-building
+          }
+          result="$RUNNER_TEMP/iPhone.xcresult"
+          if ! run_tests "$result"; then
+            # Retry once only when every failure is an XCTest launch infrastructure error.
+            xcrun xcresulttool get test-results summary --path "$result" | python3 -c '
+          import json, sys
+          summary = json.load(sys.stdin)
+          failures = summary.get("testFailures", [])
+          errors = ("Timed out while launching application via Xcode",
+                    "Failed to get background assertion for target app")
+          if not failures or len(failures) != summary.get("failedTests") or not all(
+              any(error in failure.get("failureText", "") for error in errors)
+              for failure in failures
+          ):
+              sys.exit("Test failure was not limited to simulator startup")
+          '
+            echo "::warning::XCTest could not launch the app. Rebooting the simulator and rerunning the full suite once."
+            xcrun simctl shutdown "$phone"
+            xcrun simctl bootstatus "$phone" -b
+            run_tests "$RUNNER_TEMP/iPhone-retry.xcresult"
+          fi
 
       - uses: actions/upload-artifact@v6
         if: failure()
