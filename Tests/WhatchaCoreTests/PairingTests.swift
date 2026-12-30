@@ -1,3 +1,4 @@
+import CryptoKit
 import XCTest
 @testable import WhatchaCore
 
@@ -276,5 +277,81 @@ final class PairingTests: XCTestCase {
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         body(defaults, suite)
+    }
+}
+
+extension PairingTests {
+    func testStorefrontInvitationAndParentProof() throws {
+        let china = ReplyPolicy(countryCode: "CHN")
+        XCTAssertEqual(china.requirement(consented: true), .confirmDirect)
+        XCTAssertEqual(china.requirement(consented: false), .confirmDirect)
+        let invitation = try JSONSerialization.jsonObject(with: china.invitationBody(label: "Mom")) as? [String: Any]
+        XCTAssertEqual(invitation?["no_ai"] as? Bool, true)
+        XCTAssertEqual(invitation?["label"] as? String, "Mom")
+        let other = try ReplyPolicy(countryCode: "HKG").invitationBody(label: "Dad")
+        XCTAssertEqual(try JSONDecoder().decode([String: String].self, from: other), ["label": "Dad"])
+        XCTAssertThrowsError(try ReplyPolicy(countryCode: nil).invitationBody(label: "Mom"))
+        XCTAssertEqual(ReplyPolicy(countryCode: nil).requirement(consented: true), .wait)
+
+        let pairing = try XCTUnwrap(Pairing.parse("家庭消息：https://family.example\n" + code))
+        let identity = Identity()
+        XCTAssertThrowsError(try pairing.directRequest(identity: identity))
+        XCTAssertThrowsError(try expected.afterConnected().directRequest(identity: identity))
+        let request = try pairing.afterConnected().directRequest(identity: identity, now: Date(timeIntervalSince1970: 123))
+        XCTAssertEqual(request.url?.absoluteString, "https://family.example/family/no-ai")
+        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertTrue(request.httpBody?.isEmpty == true)
+        XCTAssertEqual(request.value(forHTTPHeaderField: "X-Whatcha-Parent"), identity.address)
+        XCTAssertEqual(request.value(forHTTPHeaderField: "X-Whatcha-Time"), "123")
+        let proof = "whatcha-no-ai-v1\n\(expected.agent)\n\(identity.address)\n123"
+        // CryptoKit can produce different valid signatures for the same proof.
+        let hex = try XCTUnwrap(request.value(forHTTPHeaderField: "X-Whatcha-Signature"))
+        XCTAssertEqual(hex.count, 128)
+        let signature = try Data(stride(from: 0, to: hex.count, by: 2).map { offset in
+            try XCTUnwrap(UInt8(hex.dropFirst(offset).prefix(2), radix: 16))
+        })
+        let publicKey = try Curve25519.Signing.PrivateKey(rawRepresentation: identity.seed).publicKey
+        XCTAssertTrue(publicKey.isValidSignature(signature, for: Data(proof.utf8)))
+        XCTAssertFalse(publicKey.isValidSignature(signature, for: Data((proof + "\n").utf8)))
+        let yes = Data(#"{"no_ai":true}"#.utf8)
+        XCTAssertTrue(Pairing.confirmedDirect(status: 200, data: yes))
+        for status in [nil, 201, 302, 401, 403, 404, 500] {
+            XCTAssertFalse(Pairing.confirmedDirect(status: status, data: yes))
+        }
+        for body in ["", "{}", "null", #"{"no_ai":false}"#, #"{"no_ai":1}"#, #"{"no_ai":"true"}"#] {
+            XCTAssertFalse(Pairing.confirmedDirect(status: 200, data: Data(body.utf8)))
+        }
+    }
+
+    func testConsentPersistsOnlyForApprovedFamily() throws {
+        let name = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let consent = AIConsent(agent: "one", defaults: defaults)
+        let policy = ReplyPolicy(countryCode: "USA")
+        XCTAssertEqual(policy.requirement(consented: consent.accepted), .consent)
+        consent.accept()
+        XCTAssertEqual(policy.requirement(consented: AIConsent(agent: "one", defaults: defaults).accepted), .send)
+        XCTAssertFalse(AIConsent(agent: "two", defaults: defaults).accepted)
+    }
+
+    func testDirectModeHidesHistoricalAndLateAIRepliesButKeepsManualMessages() {
+        let question = Line(fromParent: true, text: "Hi", at: 1, delivery: .sent)
+        let generated = Line(fromParent: false, text: "AI", at: 2)
+        var manual = Line(fromParent: false, text: "Family", at: 3)
+        manual.childSequence = 42
+        let history = [question, generated, manual]
+        let failed = [question].failOldest("402")
+        XCTAssertEqual(ReplyPolicy.ai.visible(failed).first?.failure, .insufficientCredits)
+        XCTAssertNil(ReplyPolicy.direct.visible(failed).first?.failure)
+        XCTAssertEqual(ReplyPolicy.direct.visible(failed).first?.delivery, .done)
+        XCTAssertEqual(ReplyPolicy.direct.visible(history), [question, manual])
+        XCTAssertEqual(ReplyPolicy.checking.visible(history), [question, manual])
+        XCTAssertEqual(ReplyPolicy.ai.visible(history), history)
+        for result in ["", "late model output"] {
+            XCTAssertEqual(ReplyPolicy.direct.receiving(result, in: [question], at: 4), [question].answerOldest())
+        }
+        XCTAssertEqual(ReplyPolicy.ai.receiving("yes", in: [question], at: 4).last?.text, "yes")
+        XCTAssertEqual(ReplyPolicy.ai.receiving("", in: [question], at: 4).count, 1)
     }
 }

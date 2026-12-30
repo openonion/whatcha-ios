@@ -4,6 +4,7 @@ import PhotosUI
 import WhatchaCore
 
 struct FamilyConversationScreen: View {
+    @EnvironmentObject private var storefront: FamilyStorefront
     let connection: FamilyConnection
     let conversation: FamilyConversation
     let onRead: (FamilyConversation.Message) -> Void
@@ -45,7 +46,7 @@ struct FamilyConversationScreen: View {
     }
 
     private var messages: [DisplayMessage] {
-        let host = (hostMessages ?? conversation.messages).map {
+        let host = (hostMessages ?? conversation.messages).filter { storefront.policy == .ai || $0.sender == "user" }.map {
             DisplayMessage(id: "host-\($0.sessionID ?? conversation.id)-\($0.id)", sender: $0.sender == "user" ? conversation.label : String(localized: "AI 代答"),
                            text: $0.text, at: $0.at, photo: $0.hasPhoto == true ? $0 : nil,
                            voice: $0.hasVoice == true ? $0 : nil)
