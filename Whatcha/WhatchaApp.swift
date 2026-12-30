@@ -1,9 +1,56 @@
+import StoreKit
 import SwiftUI
 import UserNotifications
 import WhatchaCore
 
+@MainActor
+final class FamilyStorefront: ObservableObject {
+    @Published private(set) var policy: ReplyPolicy = .checking
+    private let current: () async -> String?
+    private let updates: () -> AsyncStream<String>
+
+    init(current: @escaping () async -> String? = { await Storefront.current?.countryCode },
+         updates: @escaping () -> AsyncStream<String> = {
+             AsyncStream { continuation in
+                 let listener = Task {
+                     for await store in Storefront.updates {
+                         continuation.yield(store.countryCode)
+                     }
+                     continuation.finish()
+                 }
+                 continuation.onTermination = { _ in listener.cancel() }
+             }
+         }) {
+        self.current = current
+        self.updates = updates
+    }
+
+    func observe() async {
+        let changes = updates()
+        let initial = await current()
+        guard !Task.isCancelled else { return }
+        policy = ReplyPolicy(countryCode: initial)
+        // An unavailable storefront is not permission to enable AI.
+        // Retry transient StoreKit failures while still listening for changes.
+        let retry = Task {
+            while policy == .checking {
+                do { try await Task.sleep(for: .seconds(5)) } catch { return }
+                let code = await current()
+                guard !Task.isCancelled, policy == .checking else { return }
+                policy = ReplyPolicy(countryCode: code)
+            }
+        }
+        defer { retry.cancel() }
+        for await code in changes {
+            guard !Task.isCancelled else { return }
+            policy = ReplyPolicy(countryCode: code)
+        }
+    }
+}
+
 @main
 struct WhatchaApp: App {
+    @StateObject private var storefront = FamilyStorefront()
     @AppStorage private var role: String
     @UIApplicationDelegateAdaptor(FamilyNotificationDelegate.self) private var notifications
     #if DEBUG
@@ -40,6 +87,8 @@ struct WhatchaApp: App {
                 }
             }
             .environmentObject(notifications)
+            .environmentObject(storefront)
+            .task { await storefront.observe() }
             .font(FamilyDesign.body)
             .tint(FamilyDesign.text)
         }
@@ -165,6 +214,7 @@ final class FamilyNotificationDelegate: NSObject, UIApplicationDelegate, UNUserN
 
 private struct ParentScreen: View {
     let switchRole: () -> Void
+    @EnvironmentObject private var storefront: FamilyStorefront
     @State private var model: ChatModel?
     @State private var loadFailed = false
     @Environment(\.scenePhase) private var scenePhase
@@ -193,7 +243,7 @@ private struct ParentScreen: View {
 
     private func load() {
         do {
-            model = ChatModel(identity: try Identity.loadFromKeychain())
+            model = ChatModel(identity: try Identity.loadFromKeychain(), storefront: storefront)
         } catch {
             loadFailed = true
         }

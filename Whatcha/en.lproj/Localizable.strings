@@ -191,3 +191,11 @@
 "只用手机体验" = "Try it on this phone";
 "无需电脑或口令。在这部手机上体验邀请和双向留言，退出后不保留演示数据。" = "No computer or code needed. Try inviting someone and messaging both ways. Closing the demo clears its data.";
 "连接真实家人" = "Connect with your family";
+"允许第三方处理消息吗？" = "Allow third-party processing?";
+"允许并发送" = "Allow and send";
+"不允许" = "Don’t allow";
+"为了生成 AI 代答和转写语音，家庭服务会将你发送的消息、照片和语音录音交给其配置的第三方 AI 和语音转写服务商处理。只有你允许后才会发送。" = "To generate AI replies and transcribe audio, your family service sends your messages, photos and voice recordings to its configured third-party AI and transcription providers for processing. Nothing will be sent without your permission.";
+"无法确认仅发送给家人，消息未发送。请更新家庭服务或重试。" = "Couldn’t confirm family-only delivery. Nothing was sent. Update the family service or tap to retry.";
+"正在确认 App Store 地区，消息尚未发送。" = "Checking your App Store region. Your message hasn’t been sent.";
+"消息未发送。" = "Message not sent.";
+"正在确认 App Store 地区…" = "Checking your App Store region…";

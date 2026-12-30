@@ -15,6 +15,7 @@ struct ChatScreen: View {
     @State private var selection: PhotosPickerItem?
     @State private var preview: Data?
     @State private var previewIsDraft = false
+    @State private var photoToSend: Data?
     @State private var confirmPairingChange = false
     @State private var nearLatest = true
     @State private var slowReply = false
@@ -31,6 +32,12 @@ struct ChatScreen: View {
         .font(FamilyDesign.body)
         .foregroundStyle(FamilyDesign.text)
         .background(FamilyDesign.paper.ignoresSafeArea())
+        .alert("允许第三方处理消息吗？", isPresented: $model.askingConsent) {
+            Button("允许并发送") { model.allowAI() }
+            Button("不允许", role: .cancel) { model.declineAI() }
+        } message: {
+            Text("为了生成 AI 代答和转写语音，家庭服务会将你发送的消息、照片和语音录音交给其配置的第三方 AI 和语音转写服务商处理。只有你允许后才会发送。")
+        }
         .sheet(isPresented: $privacy) { FamilyPolicy() }
         .sheet(isPresented: $confirmPairingChange) {
             FamilyHold(name: model.displayName, consequence: String(localized: "请孩子发来新邀请。新配对成功后，这部手机上的旧聊天会被替换。")) {
@@ -71,7 +78,13 @@ struct ChatScreen: View {
             }
             self.selection = nil
         }
-        .sheet(isPresented: Binding(get: { preview != nil }, set: { if !$0 { preview = nil } })) {
+        .sheet(isPresented: Binding(get: { preview != nil }, set: { if !$0 { preview = nil } }), onDismiss: {
+            // Present first-send consent only after the photo sheet has gone away.
+            if let photoToSend {
+                self.photoToSend = nil
+                sendAttachment(.photo(photoToSend))
+            }
+        }) {
             NavigationStack {
                 Group {
                     if let preview, let image = UIImage(data: preview) {
@@ -84,7 +97,7 @@ struct ChatScreen: View {
                     if previewIsDraft {
                         ToolbarItem(placement: .confirmationAction) {
                             Button("发送照片") {
-                                if let preview { sendAttachment(.photo(preview)) }
+                                photoToSend = preview
                                 preview = nil
                             }
                         }
@@ -211,7 +224,13 @@ struct ChatScreen: View {
 
     @ViewBuilder private var notices: some View {
         if let trouble = statusText(model.status) { statusStrip(NSLocalizedString(trouble, comment: "")) }
-        if model.status == .online && model.childMessagesOrigin == nil {
+        if model.confirmationFailed {
+            Button("无法确认仅发送给家人，消息未发送。请更新家庭服务或重试。") { model.resumeSending() }
+        }
+        if model.policy == .checking && model.lines.contains(where: { $0.delivery == .queued }) {
+            statusStrip(String(localized: "正在确认 App Store 地区，消息尚未发送。"))
+        }
+        if model.policy == .ai && model.status == .online && model.childMessagesOrigin == nil {
             Text("这条邀请只能收到 AI 代答。要收本人回复，请孩子发完整的新邀请。")
                 .font(.callout).padding(8)
         } else if model.status == .online && model.directRepliesDelayed {
@@ -239,7 +258,7 @@ struct ChatScreen: View {
     private var emptyChat: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(showsComposer(model.status) ? String(localized: "想知道孩子在干嘛，\n就在下面问\(model.displayName)，\n打字就行") : String(localized: "还没连上，\n请让孩子帮忙看看"))
-            if model.status == .online {
+            if model.policy == .ai && model.status == .online {
                 Text("AI 服务可用时可能先代答，代答不代表本人已读。")
                     .font(.callout)
             }
@@ -263,7 +282,7 @@ struct ChatScreen: View {
                         ForEach(Array(model.lines.enumerated()), id: \.element.id) { index, line in
                             VStack(spacing: 16) {
                                 if showsTime(index) { timeLabel(line.at) }
-                                MessageRow(line: line, agentName: model.displayName,
+                                MessageRow(line: line, showAI: model.policy == .ai, agentName: model.displayName,
                                            retry: { model.retry(line) }, play: {
                                                if case .photo(let data) = line.attachment {
                                                    previewIsDraft = false
@@ -451,6 +470,7 @@ struct FamilyPasteControl: UIViewRepresentable {
 
 private struct MessageRow: View {
     let line: Line
+    let showAI: Bool
     let agentName: String
     let retry: () -> Void
     let play: () -> Void
@@ -493,7 +513,8 @@ private struct MessageRow: View {
                 deliveryMark.frame(maxWidth: .infinity, alignment: .trailing).padding(.horizontal, 12)
             }
             if line.delivery == .failed {
-                Text(line.failure == .insufficientCredits
+                Text(!showAI || line.failure == .notSent ? String(localized: "消息未发送。")
+                     : line.failure == .insufficientCredits
                      ? String(localized: "AI 服务余额不足，暂时无法代答。请联系孩子检查余额，或等孩子本人回复。")
                      : NSLocalizedString(agentFailed, comment: ""))
                     .font(.system(size: bodySize * 0.75))
@@ -501,7 +522,7 @@ private struct MessageRow: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(12).background(FamilyDesign.dangerSoft, in: RoundedRectangle(cornerRadius: 14))
                     .padding(.horizontal, 12)
-                if line.failure != .insufficientCredits {
+                if !showAI || line.failure != .insufficientCredits {
                     Button("重试", action: retry).frame(minHeight: 44)
                 }
             }

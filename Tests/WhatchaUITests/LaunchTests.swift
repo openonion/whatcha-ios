@@ -201,6 +201,8 @@ final class LaunchTests: XCTestCase {
         composer.tap()
         composer.typeText("What were you working on this morning?")
         app.buttons["send-message"].tap()
+        let consent = app.alerts.buttons["Allow and send"]
+        if consent.waitForExistence(timeout: 3) { consent.tap() }
         let ai = app.descendants(matching: .any).matching(NSPredicate(
             format: "identifier == %@ AND label CONTAINS %@", "ai-reply", "库存"
         )).firstMatch
@@ -380,6 +382,8 @@ final class LaunchTests: XCTestCase {
         composer.tap()
         composer.typeText("在干嘛")
         app.buttons["send-message"].tap()
+        let consent = app.alerts.buttons["Allow and send"]
+        if consent.waitForExistence(timeout: 3) { consent.tap() }
         let firstAnswer = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "今天我在图书馆整理读书笔记")).firstMatch
         XCTAssertTrue(firstAnswer.waitForExistence(timeout: 30))
         keepScreenshot(app, named: "physical-first-reply")

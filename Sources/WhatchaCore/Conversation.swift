@@ -8,8 +8,10 @@ public struct Line: Codable, Equatable, Identifiable {
     public var text: String
     public var at: Int64
     public var delivery: Delivery = .done
-    public enum Failure: String, Codable { case insufficientCredits }
+    public enum Failure: String, Codable { case insufficientCredits, notSent }
     public var failure: Failure?
+    // Preserve a restricted send across relaunches and storefront changes.
+    public var requiresDirect: Bool?
     public var childSequence: Int64?
     public var attachment: ChatAttachment?
 

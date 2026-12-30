@@ -216,3 +216,51 @@ extension ReleaseTests {
         XCTAssertEqual(overview.handoffs?.count, 0)
     }
 }
+
+extension ReleaseTests {
+    @MainActor func testSecondInviteRecoversCommittedTicketWithoutRepeatingCreation() async throws {
+        func message(_ byte: UInt8) -> String {
+            let payload = Data(repeating: byte, count: 44).base64EncodedString().dropLast()
+            return "孩子名字：Alex\n家庭消息：https://family.example\n#WC1.\(payload)#"
+        }
+        let first = try await ShareableInvite.create(name: "Mom", policy: .ai, previous: [], post: { path, _ in
+            XCTAssertEqual(path, "family/invitations")
+            return message(1)
+        }, members: { XCTFail("Unexpected recovery"); return [] })
+        let mom = FamilyMember(id: first.pendingID, label: "Mom", paired: false)
+        let expected = try ShareableInvite(message: message(2), name: "Dad")
+        var creates = 0
+        let second = try await ShareableInvite.create(name: "Dad", policy: .direct, previous: [mom], post: { path, body in
+            if path == "family/invitations" {
+                creates += 1
+                let values = try JSONSerialization.jsonObject(with: body) as? [String: Any]
+                XCTAssertEqual(values?["no_ai"] as? Bool, true)
+                throw URLError(.networkConnectionLost)
+            }
+            XCTAssertEqual(path, "family/invitation")
+            XCTAssertEqual(try JSONDecoder().decode([String: String].self, from: body), ["id": expected.pendingID])
+            return message(2)
+        }, members: {
+            [mom, FamilyMember(id: "paired", label: "Dad", paired: true, pendingID: expected.pendingID)]
+        })
+        XCTAssertEqual(creates, 1)
+        XCTAssertEqual(second.pendingID, expected.pendingID)
+        XCTAssertNotEqual(first.pendingID, second.pendingID)
+        XCTAssertEqual(second.name, "Dad")
+        let third = try await ShareableInvite.create(name: "Aunt", policy: .ai, previous: [mom],
+            post: { _, _ in message(3) }, members: { XCTFail("Unexpected recovery"); return [] })
+        XCTAssertNotEqual(second.pendingID, third.pendingID)
+    }
+
+    @MainActor func testStorefrontObservesChanges() async {
+        let storefront = FamilyStorefront(current: { "USA" }, updates: {
+            AsyncStream { continuation in
+                continuation.yield("CHN")
+                continuation.finish()
+            }
+        })
+        XCTAssertEqual(storefront.policy, .checking)
+        await storefront.observe()
+        XCTAssertEqual(storefront.policy, .direct)
+    }
+}

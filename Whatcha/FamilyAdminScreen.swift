@@ -128,11 +128,33 @@ private extension View {
     }
 }
 
-private struct ShareableInvite: Identifiable {
+struct ShareableInvite: Identifiable {
     var id: String { pendingID }
     let message: String
     let name: String
     let pendingID: String
+
+    // A lost POST response is ambiguous. Never issue another ticket on retry:
+    // recover only a new pending ID for this recipient, including paired rows.
+    static func create(name: String, policy: ReplyPolicy, previous: [FamilyMember],
+                       post: (String, Data) async throws -> String,
+                       members: () async throws -> [FamilyMember]) async throws -> Self {
+        let body = try policy.invitationBody(label: name)
+        do {
+            let message = try await post("family/invitations", body)
+            return try Self(message: message, name: name)
+        } catch {
+            try Task.checkCancellation()
+            let old = Set(previous.compactMap { $0.paired ? $0.pendingID : $0.id })
+            let updated = try await members()
+            let ids = updated.filter { $0.label == name }.compactMap { $0.paired ? $0.pendingID : $0.id }
+            guard let id = ids.first(where: { !old.contains($0) }) else { throw error }
+            let message = try await post("family/invitation", JSONEncoder().encode(["id": id]))
+            let recovered = try Self(message: message, name: name)
+            guard recovered.pendingID == id else { throw URLError(.badServerResponse) }
+            return recovered
+        }
+    }
 
     init(message: String, name: String) throws {
         guard let code = Pairing.parse(message)?.invite else { throw URLError(.cannotParseResponse) }
@@ -148,6 +170,7 @@ private struct ShareableInvite: Identifiable {
 }
 
 struct FamilyAdminScreen: View {
+    @EnvironmentObject private var storefront: FamilyStorefront
     let switchRole: () -> Void
     @EnvironmentObject private var notifications: FamilyNotificationDelegate
     @Environment(\.scenePhase) private var scenePhase
@@ -503,7 +526,7 @@ extension FamilyAdminScreen {
     private var validLabel: Bool {
         let name = label.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let connection else { return false }
-        return ManagementPaste.acceptsName(name, token: connection.token) && (1...40).contains(name.unicodeScalars.count)
+        return storefront.policy != .checking && ManagementPaste.acceptsName(name, token: connection.token) && (1...40).contains(name.unicodeScalars.count)
     }
 
     private func generateButton(_ connection: FamilyConnection) -> some View {
@@ -560,6 +583,7 @@ extension FamilyAdminScreen {
             } else if showingInvite || conversations.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
                     Label("邀请家人", image: "LuPlus").font(FamilyDesign.title)
+                    if storefront.policy == .checking { ProgressView("正在确认 App Store 地区…") }
                     Text("你怎么称呼对方？每位家人用一条单独的邀请。")
                         .foregroundStyle(FamilyDesign.muted)
                     Text("称呼，例如妈妈").fixedSize(horizontal: false, vertical: true)
@@ -677,7 +701,7 @@ extension FamilyAdminScreen {
                                                  recent: recentDirect[parent]) {
             return String(localized: "我：\(text)")
         }
-        guard let last = conversation.messages.last else { return String(localized: "已配对，打个招呼吧") }
+        guard let last = conversation.messages.last(where: { storefront.policy == .ai || $0.sender == "user" }) else { return String(localized: "已配对，打个招呼吧") }
         if last.hasVoice == true { return String(localized: "语音消息") }
         if last.hasPhoto == true { return String(localized: "照片") }
         return last.sender == "user" ? ChatAttachment.localizedText(last.text) : String(localized: "AI 代答 · \(last.text)")
@@ -841,21 +865,30 @@ extension FamilyAdminScreen {
         guard validLabel, !busy else { return }
         editingName = false
         let recipient = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        let policy = storefront.policy
+        let previous = overview?.members ?? []
+        busy = true
+        refreshRevision += 1
         Task {
-            guard !busy else { return }
-            busy = true
-            invitation = nil
             defer { busy = false }
             do {
-                let body = try JSONEncoder().encode(["label": recipient])
-                let result: Invitation = try await connection.request("family/invitations", body: body)
+                let created = try await ShareableInvite.create(name: recipient, policy: policy, previous: previous,
+                    post: { path, body in
+                        let result: Invitation = try await connection.request(path, body: body)
+                        return result.invitation
+                    }, members: {
+                        let result: FamilyOverview = try await connection.request("family")
+                        return result.members
+                    })
+                guard self.connection?.url == connection.url, self.connection?.token == connection.token,
+                      policy == storefront.policy else { return }
                 copiedID = nil
-                invitation = try ShareableInvite(message: result.invitation, name: recipient)
+                invitation = created
                 showingInvite = false
                 label = ""
                 error = nil
-                busy = false
-                await refresh(connection)
+                // The next background refresh reconciles the list. A failed
+                // follow-up GET must not discard a successfully created invite.
             } catch {
                 self.error = String(localized: "生成邀请失败。请刷新家人列表后再试。")
             }
